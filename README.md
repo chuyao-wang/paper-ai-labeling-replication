@@ -20,10 +20,11 @@ This archive contains the data and code to reproduce all analyses, tables, and f
 
 ```
 ├── README.md
-├── analysis.Rmd                    # All analyses (knit from this directory)
+├── analysis.Rmd                        # All analyses (knit from this directory)
+├── analysis_result_reference.html      # Pre-rendered output for verification
 ├── data/
-│   ├── data_trimmed.csv            # Analysis-ready dataset (n = 3,861; 86 variables)
-│   └── variable_metadata.csv       # Variable labels, value codes, measurement levels
+│   ├── data_trimmed.csv                # Analysis-ready dataset (n = 3,861; 86 variables)
+│   └── variable_metadata.csv           # Variable labels, value codes, measurement levels
 └── materials/
     ├── survey_experimental_materials.tex
     ├── One_sided_image.jpg
