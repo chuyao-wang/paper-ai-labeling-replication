@@ -24,18 +24,6 @@ This archive contains the data and code to reproduce all analyses, tables, and f
 ├── data/
 │   ├── data_trimmed.csv            # Analysis-ready dataset (n = 3,861; 86 variables)
 │   └── variable_metadata.csv       # Variable labels, value codes, measurement levels
-├── figures/                        # Created by analysis.Rmd
-│   ├── figure_1_ai_awareness.pdf
-│   ├── figure_2_main_effects.pdf
-│   ├── figure_3_interaction_effects.pdf
-│   └── figure_G_priming_effects.pdf
-├── tables/                         # Created by analysis.Rmd
-│   ├── table_D_wls_weighted.csv
-│   ├── table_D1.html ... D3.html   # Appendix D (WLS)
-│   ├── table_E_ols_unweighted.csv
-│   ├── table_E1.html ... E3.html   # Appendix E (unweighted OLS)
-│   ├── table_F_olr_weighted.csv    # Appendix F (OLR)
-│   └── table_2_sample_profile.html # Appendix Table 2
 └── materials/
     ├── survey_experimental_materials.tex
     ├── One_sided_image.jpg
