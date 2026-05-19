@@ -1,0 +1,233 @@
+Name,Label,Values,Measure,Missing,Align
+InternalSerialNumber,Internal serial number,,scale,,Left
+InternalHHSerialNumber,Internal household serial number,,scale,,Left
+RS_Age_Exact,Recruitment survey: Exact age (where given),,scale,,Left
+RS_Age_TenYearGroup,Recruitment survey: Ten year age band,,nominal,,Left
+RS_Sex,Recruitment survey: Sex,,nominal,,Left
+RS_NumPeopleHH,Recruitment survey: Number of people in household,,nominal,,Left
+RS_NumAdultsHH,Recruitment survey: Number of adults (aged 16+) in household,,nominal,,Left
+RS_NumU16sHH,Recruitment survey: Number of children (aged u16) in household,,nominal,,Left
+RS_CohabitationStatus,Recruitment survey: Cohabitation status,,nominal,,Left
+RS_CohabitationStatus_Binary,Recruitment survey: Cohabitation status (yes/no),,nominal,,Left
+RS_LivesWithOwnChild,Recruitment survey: Lives with own child(ren) (yes/no),,nominal,,Left
+RS_NumOwnChildrenU16HH,Recruitment survey: Number of cohabiting own child(ren) under age of 16,,nominal,,Left
+RS_OwnChildU16OutsideHH,Recruitment survey: One or more own child(ren) under age of 16 living elsewhere (yes/no),,nominal,,Left
+RS_HouseholdStructure,Recruitment survey: Household structure,,nominal,,Left
+RS_PlaceinHH,Recruitment survey: Cohabitation/child status,,nominal,,Left
+RS_CaringResponsibility,Recruitment survey: Caring responsibility for someone with LT illness/disability inside/outside home (yes/no),,nominal,,Left
+RS_YearsAtAddress,Recruitment survey: Years spent living at current address,,nominal,,Left
+RS_HousingTenure,Recruitment survey: Housing tenure,,nominal,,Left
+RS_HousingTenure_Reduced,"Recruitment survey: Housing tenure, reduced to 3 categories",,nominal,,Left
+RS_Building,Recruitment survey: Building type (From RS3),,nominal,,Left
+RS_NumCarsVansHH,Recruitment survey: Number of cars/vans available for household use (RS1-2 only),,nominal,,Left
+RS_UKBirthCountry,Recruitment survey: UK birth country,,nominal,,Left
+RS_YearsInUK,Recruitment survey: Number of years since first moved to UK (non UK-born only),,scale,,Left
+RS_AgeToUK,Recruitment survey: Age at which first moved to UK (0 for UK-born),,scale,,Left
+RS_UKCitizenshipStatus,Recruitment survey: UK Citizenship status,,nominal,,Left
+RS_EthnicGroup,Recruitment survey: Ethnic group (detailed),,nominal,,Left
+RS_Religiosity,Recruitment survey: Religiosity,,nominal,,Left
+RS_Religion,Recruitment survey: Religion (From RS3),,nominal,,Left
+RS_EnglishLanguage,Recruitment survey: Use of English,,nominal,,Left
+RS_QualificationsType,Recruitment survey: Qualification type(s),,nominal,,Left
+RS_EducationLevel,Recruitment survey: Education attainment,,nominal,,Left
+RS_Degree,Recruitment survey: Degree (yes/no),,nominal,,Left
+RS_TEA_Reduced,Recruitment survey: Terminal education age - reduced (From RS3),,scale,,Left
+RS_MostRecentSecondarySchoolType,Recruitment survey: Most recent secondary school (type),,nominal,,Left
+RS_SchoolLeavingAge,Recruitment survey: School leaving age (if aged 19+) (RS1-2 only),,nominal,,Left
+RS_WorkingStatus,Recruitment survey: Working status,,nominal,,Left
+RS_WorkingStatus_Binary,Recruitment survey: Working (yes/no),,nominal,,Left
+RS_EmploymentStatusReduced,"Recruitment survey: Employment status, combining the two employer categories",,nominal,,Left
+RS_EmploymentStatus_MostRecent,Recruitment survey: Employment status (part of NS-SEC); most recent,,nominal,,Left
+RS_SIC2007,Recruitment survey: Standard Industrial Classification 2007 code,,nominal,,Left
+RS_SIC2007_Text,Recruitment survey: Standard Industrial Classification 2007 code description,,nominal,,Left
+RS_SOC2020,Recruitment survey: Standard Occupational Classification 2020 code,,scale,,Left
+RS_NSSEC_OperationalCat,Recruitment survey: NS-SEC Operational categories (SOC 2020),,nominal,,Left
+RS_NSSEC_SummaryCat,Recruitment survey: NS-SEC Summary categories (SOC 2020),,nominal,,Left
+RS_JobSatisfaction,Recruitment survey: Job satisfaction,,nominal,,Left
+RS_CasualWork,Recruitment survey: Whether do any additional paid work on top of main job or if not generall working (From RS3),,nominal,,Left
+RS_AnyBenefitReceiptL12M,"Recruitment survey: In last 12 months, received UC, other tax credit, housing benefit, IS, JSA or ESA? (From RS3)",,nominal,,Left
+RS_SocialisingFrequency,"Recruitment survey: Frequency of meeting up socially with friends, family, work colleagues (RS2/3: pre-pandemic)",,nominal,,Left
+RS_WalkingFrequency,Recruitment survey: Frequency of walking for at least 20 minutes (RS2/3: pre-pandemic),,nominal,,Left
+RS_UndergroundMetroLightRailTram_Freq,"Recruitment survey: Frequency of using Underground, metro, light rail or tram (RS3: before pandemic) (From RS3)",,nominal,,Left
+RS_Train_Freq,Recruitment survey: Frequency of using train (RS3: before pandemic) (From RS3),,nominal,,Left
+RS_BusMinibusCoach_Freq,"Recruitment survey: Frequency of using bus, minibus or coach(RS3: before pandemic) (From RS3)",,nominal,,Left
+RS_MotorbikeMoped_Freq,Recruitment survey: Frequency of using motorbike or moped (RS3: before pandemic) (From RS3),,nominal,,Left
+RS_DrivingCarVan_Freq,Recruitment survey: Frequency of driving car or van (RS3: before pandemic) (From RS3),,nominal,,Left
+RS_PassengerCarVan_Freq,Recruitment survey: Frequency of riding in car or van as passenger (RS3: before pandemic) (From RS3),,nominal,,Left
+RS_Taxi_Freq,Recruitment survey: Frequency of taking taxi (RS3: before pandemic) (From RS3),,nominal,,Left
+RS_EBikeEScooter_Freq,Recruitment survey: Frequency of using e-bike or e-scooter (Rs3: before pandemic) (From RS3),,nominal,,Left
+RS_Bicycle_Freq,Recruitment survey: Frequency of using bicycle (RS3: before pandemic) (From RS3),,nominal,,Left
+RS_SportFrequency,Recruitment survey: Frequency of doing sport/fitness activity that causes sweatiness/out of breath (RS2/3: pre-pandemic),,nominal,,Left
+RS_InternetUseFrequency,Recruitment survey: Frequency of personal internet use,,nominal,,Left
+RS_Facebook,Recruitment survey: Has Facebook social media account?,,nominal,,Left
+RS_Messenger,Recruitment survey: Has Messenger social media account?,,nominal,,Left
+RS_Instagram,Recruitment survey: Has Instagram social media account?,,nominal,,Left
+RS_WhatsApp,Recruitment survey: Has WhatsApp social media account?,,nominal,,Left
+RS_Twitter,Recruitment survey: Has Twitter social media account?,,nominal,,Left
+RS_Snapchat,Recruitment survey: Has Snapchat social media account?,,nominal,,Left
+RS_LinkedIn,Recruitment survey: Has LinkedIn social media account?,,nominal,,Left
+RS_GooglePlus,Recruitment survey: Has Google+ social media account? (From RS3),,nominal,,Left
+RS_Pinterest,Recruitment survey: Has Pinterest social media account? (From RS3),,nominal,,Left
+RS_Reddit,Recruitment survey: Has Reddit social media account? (From RS3),,nominal,,Left
+RS_OtherSMPlatform,Recruitment survey: Has other social media account?,,nominal,,Left
+RS_NumSocialMediaAccounts,"Recruitment survey: Minimum number of social media accounts (/8 RS1-2, /11 from RS3)",,nominal,,Left
+RS_Smartphone,Recruitment survey: Has smartphone?,,nominal,,Left
+RS_Dumbphone,Recruitment survey: Has other type of mobile phone?,,nominal,,Left
+RS_Landlinephone,Recruitment survey: Has landline phone?,,nominal,,Left
+RS_Tablet,Recruitment survey: Has tablet?,,nominal,,Left
+RS_PC,Recruitment survey: Has PC/laptop/Mac?,,nominal,,Left
+RS_SmartTV,Recruitment survey: Has a Smart TV?,,nominal,,Left
+RS_GamesConsole,Recruitment survey: Has a games console?,,nominal,,Left
+RS_StreamingPlayer,Recruitment survey: Has a streaming media player device?,,nominal,,Left
+RS_WearableTech,"Recruitment survey: Has some wearable tech (e.g. smartwatch, fitbit)?",,nominal,,Left
+RS_NumTechDevices,Recruitment survey: Number of listed technological devices (/9),,nominal,,Left
+RS_HasEmailAddress,Recruitment survey: Whether has email address that check regularly (yes/no),,nominal,,Left
+RS_BBCNews,Recruitment survey: Reads/watches BBC news?,,nominal,,Left
+RS_SkyNews,Recruitment survey: Reads/watches Sky news?,,nominal,,Left
+RS_ITNNews,Recruitment survey: Reads/watches ITN news?,,nominal,,Left
+RS_Express,Recruitment survey: Reads the Express?,,nominal,,Left
+RS_Mail,Recruitment survey: Reads Daily Mail/Mail on Sunday?,,nominal,,Left
+RS_Mirror,Recruitment survey: Reads the Mirror?,,nominal,,Left
+RS_Star,Recruitment survey: Reads the Star?,,nominal,,Left
+RS_Sun,Recruitment survey: Reads The Sun?,,nominal,,Left
+RS_RecordSundayMail,Recruitment survey: Reads Daily Record/Sunday Mail?,,nominal,,Left
+RS_Telegraph,Recruitment survey: Reads the Telegraph?,,nominal,,Left
+RS_FT,Recruitment survey: Reads the FT?,,nominal,,Left
+RS_GuardianObserver,Recruitment survey: Reads the Guardian/Observer?,,nominal,,Left
+RS_Independent,Recruitment survey: Reads the Independent/i?,,nominal,,Left
+RS_Times,Recruitment survey: Reads the Times?,,nominal,,Left
+RS_Metro,Recruitment survey: Reads the Metro?,,nominal,,Left
+RS_Standard,Recruitment survey: Reads the Evening Standard?,,nominal,,Left
+RS_LocalNewsSource,Recruitment survey: Reads another local or regional newspaper/website? (From RS3),,nominal,,Left
+RS_OtherNewsSource,Recruitment survey: Reads an unlisted news source?,,nominal,,Left
+RS_NumNewsSources,"Recruitment survey: Number of listed news sources (/17 RS1-2, /18 from RS3)",,nominal,,Left
+RS_Facebook_News,Recruitment survey: Uses Facebook for news? (From RS3),,nominal,,Left
+RS_GoogleHomePage_News,Recruitment survey: Uses Googles home page for news? (From RS3),,nominal,,Left
+RS_Twitter_News,Recruitment survey: Uses Twitter for news? (From RS3),,nominal,,Left
+RS_YouTube_News,Recruitment survey: Uses YouTube for news? (From RS3),,nominal,,Left
+RS_WhatsApp_News,Recruitment survey: Uses WhatsApp for news? (From RS3),,nominal,,Left
+RS_Instagram_News,Recruitment survey: Uses Instagram for news? (From RS3),,nominal,,Left
+RS_OtherWebsiteApp_News,Recruitment survey: Uses another website or social media app for news? (From RS3),,nominal,,Left
+RS_SelfCompletionChoice,Recruitment survey: Whether did self-completion section by self or via interviewer,,nominal,,Left
+RS_Big5_Quiet,Recruitment survey: I am someone who tends to be quiet,,nominal,,Left
+RS_Big5_Compassionate,"Recruitment survey: I am someone who is compassionate, has a soft heart",,nominal,,Left
+RS_Big5_Disorganised,Recruitment survey: I am someone who tends to be disorganised,,nominal,,Left
+RS_Big5_Worries,Recruitment survey: I am someone who worries a lot,,nominal,,Left
+RS_Big5_FascinatedByArt,"Recruitment survey: I am someone who is fascinated by art, music or literature",,nominal,,Left
+RS_Big5_Dominant,"Recruitment survey: I am someone who is dominant, acts like a leader",,nominal,,Left
+RS_Big5_Rude,Recruitment survey: I am someone who is sometimes rude to others,,nominal,,Left
+RS_Big5_DifficultyGettingStarted,Recruitment survey: I am someone who has difficulty getting started on tasks,,nominal,,Left
+RS_Big5_Depressed,"Recruitment survey: I am someone who tends to feel depressed, blue",,nominal,,Left
+RS_Big5_NoInterestInAbstract,Recruitment survey: I am someone who has little interest in abstract ideas,,nominal,,Left
+RS_Big5_FullOfEnergy,Recruitment survey: I am someone who is full of energy,,nominal,,Left
+RS_Big5_AssumesBest,Recruitment survey: I am someone who assumes the best about people,,nominal,,Left
+RS_Big5_Reliable,"Recruitment survey: I am someone who is reliable, can always be counted on",,nominal,,Left
+RS_Big5_EmotionallyStable,"Recruitment survey: I am someone who is emotionally stable, not easily upset",,nominal,,Left
+RS_Big5_Original,"Recruitment survey: I am someone who is original, comes up with new ideas",,nominal,,Left
+RS_BFI_2_XS_ExtraversionScore,"Recruitment Survey: Extraversion score, range:1-5",,scale,,Left
+RS_BFI_2_XS_AgreeablenessScore,"Recruitment Survey: Agreeableness score, range:1-5",,scale,,Left
+RS_BFI_2_XS_ConscientiousnessScore,"Recruitment Survey: Conscientiousness score, range:1-5",,scale,,Left
+RS_BFI_2_XS_NegativeEmotionalityScore,"Recruitment Survey: Negative emotionality score, range:1-5",,scale,,Left
+RS_BFI_2_XS_OpenMindednessScore,"Recruitment Survey: Open-mindedness score, range:1-5",,scale,,Left
+RS_Personality_NoOpinionZScore,Recruitment survey: no opinion on personaility score; low = opinionated,,scale,,Left
+RS_Loneliness,Recruitment Survey: Frequency of feeling lonely,,nominal,,Left
+RS_SmokingStatus,Recruitment Survey: Smoking status,,nominal,,Left
+RS_AlcoholConsumptionStatus,Recruitment Survey: Alcohol consumption status,,nominal,,Left
+RS_DisabilityStatus,Recruitment Survey: Long-term ill health/disability status,,nominal,,Left
+RS_Covid19Status,Recruitment survey: Covid-19 status (RS2 only),,nominal,,Left
+RS_Covid,Recruitment survey: Had Covid (self-report)? (RS3 only),,nominal,,Left
+RS_PoliticalEngagement,Recruitment Survey: How closely follow politics in the media,,nominal,,Left
+RS_VotedGE17,"Recruitment Survey: Whether voted in 2017 UK general election (yes/no, latter inc known ineligibles) (RS1 only)",,nominal,,Left
+RS_VoteChoice17,Recruitment Survey: Vote choice in 2017 UK general election (inc known non-voters) (RS1 only),,nominal,,Left
+RS_VotedGE19,"Recruitment Survey: Whether voted in 2019 UK general election (yes/no, latter inc known ineligibles)",,nominal,,Left
+RS_VoteChoice19,Recruitment Survey: Vote choice in 2019 UK general election (inc known non-voters),,nominal,,Left
+RS_StatedGeneralElectionLTV,Recruitment Survey: Stated likelihood of voting in next UK general election,,scale,,Left
+RS_EUReferendumChoice16,Recruitment Survey: Vote choice in 2016 EU referendum (inc known non-voters),,nominal,,Left
+RS_RichPeopleGetAwayWithIt,Recruitment survey: Rich people can get away with breaking the law,,nominal,,Left
+RS_RespectUKValues,Recruitment survey: People today dont have enough respect for traditional British values,,nominal,,Left
+RS_BanInternetSites,Recruitment survey: Lots of internet sites should be banned,,nominal,,Left
+RS_ProtectWorkingConditionsWages,Recruitment survey: Peoples working conditions and wages need strong legal protection,,nominal,,Left
+RS_BusinessOverregulated,Recruitment survey: Business in this country is over-regulated by the government,,nominal,,Left
+RS_NationalisePublicServicesIndustries,Recruitment survey: Major public services and industries should be in state hands,,nominal,,Left
+RS_HumanRightProtest,Recruitment survey: It is a human right to be allowed to protest against the government,,nominal,,Left
+RS_TolerateUnconventional,Recruitment survey: People in Britain should be more tolerant of those who lead unconventional lives,,nominal,,Left
+RS_TougherSentences,Recruitment survey: People who break the law should be given tougher sentences,,nominal,,Left
+RS_RedistributeIncome,Recruitment survey: The government should redistribute income from the better-off to those who are less well off,,nominal,,Left
+RS_BigBusinessBenefitsOwners,Recruitment survey: Big business benefits owners at the expense of the people who work for them,,nominal,,Left
+RS_FewerImmigrants,Recruitment survey: There should be fewer immigrants in this country,,nominal,,Left
+RS_AbolishMonarchy,Recruitment survey: The monarchy should be abolished,,nominal,,Left
+RS_LeftWingRightWing_Score,Recruitment survey: left wing/right wing (economics) score; low = left,,scale,,Left
+RS_LiberalAuthoritarian_Score,Recruitment survey: left wing/right wing (economics) score; low = liberal,,scale,,Left
+RS_Politics_NoOpinionZScore,Recruitment survey: no opinion on politics score; low = opinionated,,scale,,Left
+RS_PoliticsandPersonality_NoOpinionZScore,Recruitment survey: no opinion on politics/personaility score; low = opinionated,,scale,,Left
+RS_TaxPreference,Recruitment Survey: Tax preference (RS1-2 only),,nominal,,Left
+RS_BenefitsPreference,Recruitment Survey: Benefits preference (RS1-2 only),,nominal,,Left
+RS_PublicServicesPreference,Recruitment Survey: Public services preference (RS1-2 only),,nominal,,Left
+RS_GovtAccount,Recruitment survey: Attitude towards government account (RS1-2 only),,nominal,,Left
+RS_GovtTop3Priority_ReducingImmigration,Recruitment survey: Top 3 government priority (excl Brexit/pandemic) = Reducing immigration,,nominal,,Left
+RS_GovtTop3Priority_ImprovingSchools,Recruitment survey: Top 3 government priority (excl Brexit/pandemic) = Improving schools,,nominal,,Left
+RS_GovtTop3Priority_ImprovingPublicHealthcare,Recruitment survey: Top 3 government priority (excl Brexit/pandemic) = Improving public healthcare,,nominal,,Left
+RS_GovtTop3Priority_ReducingPoverty,Recruitment survey: Top 3 government priority (excl Brexit/pandemic) = Reducing the number of people living in poverty,,nominal,,Left
+RS_GovtTop3Priority_KeepingPricesSteady,Recruitment survey: Top 3 government priority (excl Brexit/pandemic) = Keeping prices in the shops steady,,nominal,,Left
+RS_GovtTop3Priority_InvestingInJobs,Recruitment survey: Top 3 government priority (excl Brexit/pandemic) = Investing to help businesses create better jobs,,nominal,,Left
+RS_GovtTop3Priority_ReducingCrime,Recruitment survey: Top 3 government priority (excl Brexit/pandemic) = Reducing crime,,nominal,,Left
+RS_GovtTop3Priority_TacklingClimateChange,Recruitment survey: Top 3 government priority (excl Brexit/pandemic) = Tackling climate change,,nominal,,Left
+RS_GovtTop3Priority_MakingHomesAffordable,Recruitment survey: Top 3 government priority (excl Brexit/pandemic) = Making homes more affordable,,nominal,,Left
+RS_GovtTop3Priority_LoweringTaxes,Recruitment survey: Top 3 government priority (excl Brexit/pandemic) = Lowering personal taxes,,nominal,,Left
+RS_GovtTop3Priority_InvestingInArmedForces,Recruitment survey: Top 3 government priority (excl Brexit/pandemic) = Investing in the UKs armed forces,,nominal,,Left
+RS_GovtTop3Priority_Other,Recruitment survey: Top 3 government priority (excl Brexit/pandemic) = Something not listed,,nominal,,Left
+RS_NumGovtPrioritiesSelected,Recruitment survey: Number of listed government priorities selected (/3),,nominal,,Left
+RS_ClimateChange,Recruitment survey: Belief about climate change,,scale,,Left
+RS_VoluntaryWork,Recruitment survey: Voluntary work over last 4 weeks/12 months,,nominal,,Left
+RS_SubjectiveFinancialStatus,Recruitment survey: Subjective financial status,,nominal,,Left
+RS_CharityGiving,Recruitment survey: Charity giving over last 4 weeks/12 months,,nominal,,Left
+SF_IMDDecile,Sample frame: IMD decile within country,,nominal,,Left
+SF_IMDQuintile,Sample frame: IMD quintile within country (1st major stratum for ABOS),,nominal,,Left
+SF_N18to24Quintile_v2,Sample frame: Number of 18-24s quintile (2nd major stratum for ABOS),,nominal,,Left
+SF_RUC,Sample frame: Rural/urban classification,,nominal,,Left
+SF_Degurba,Sample frame: Degurba category,,nominal,,Left
+SF_OAC,Sample frame: Output Area Classification 2011,,nominal,,Left
+SF_EthnicStratum,Sample frame: Ethnicity stratum (used in RS3),,nominal,,Left
+SF_Region_N,Sample frame: Region (numeric variable),,nominal,,Left
+SF_Country,Sample frame: Country,,nominal,,Left
+SF_SampleSource,Sample source: ABOS or F2F,,nominal,,Left
+SF_BaseWeight,Base weight (design weight * sample-frame non-response weight),,scale,,Left
+SF_AddressSamplingProbability,Address sampling probability (within cohort/method),,scale,,Left
+RS_Designweight_mean1,"Design weight, with mean 1 per sample",,scale,,Left
+SF_StratumCombined,Sample frame: Principal stratum (Sample separated),,scale,,Left
+SF_PSUCombined,"Sample frame: Primary sampling unit (F2F = OA or OA cluster, ABOS = address)",,scale,,Left
+RS_Cohort,Recruitment survey cohort,,nominal,,Left
+RS_Original,Recruitment survey: Is this a case from the original sample or an additional young person?,,nominal,,Left
+RS_InitialPanel,Recruitment survey: Initially included in panel?,,nominal,,Left
+RS_Age_Exact_A,Recruitment survey: Exact age (max = 99),,scale,,Left
+RS_Sex_A,Recruitment survey: Sex (no 3rd category),,nominal,,Left
+RS_DisabilityStatus_A,Recruitment survey: Disability status (16-64),,scale,,Left
+RS_HousingTenure_A,Recruitment survey: Housing tenure (rent free/squatting combined),,nominal,,Left
+RS_Age_Exact_A_IMP,"Recruitment survey: Exact age (max = 99), with imputations",,scale,,Left
+RS_Age_Exact_A_IMP_ZeroBase,RS_Age_Exact_A_IMP but running up from zero (age 16),,scale,,Left
+RS_Age_TenYearGroup_IMP,"Recruitment survey: Ten year age band, with imputations",,nominal,,Left
+RS_Sex_A_IMP,"Recruitment survey: Sex (no 3rd category), with imputations",,nominal,,Left
+RS_UKBirthCountry_IMP,"Recruitment survey: UK birth country, with imputations",,nominal,,Left
+RS_DisabilityStatus_A_IMP,"Recruitment survey: Disability status (16-64), with imputations",,nominal,,Left
+RS_EducationLevel1670_IMP,"Recruitment survey: Education level in LFS format, with imputations",,nominal,,Left
+ETHUKEUL16_IMP,"Recruitment survey: Ethnic group in LFS format, with imputations",,nominal,,Left
+RS_HousingTenure_A_IMP,"Recruitment survey: Housing tenure (rent free/squatting combined), with imputations",,nominal,,Left
+RS_CohabitationStatus_Binary_IMP,"Recruitment survey: Cohabitation status (yes/no), with imputations",,nominal,,Left
+RS_YearsAtAddress_IMP,"Recruitment survey: Years spent living at current address, with imputations",,nominal,,Left
+RS_EmploymentStatus_IMP,"Recruitment survey: Employment status (part of NS-SEC), with imputations",,nominal,,Left
+RS_EUReferendumChoice16_IMP,"Recruitment survey: EU referendum vote choice (GB only), with imputations",,nominal,,Left
+PVWeight_Standardised,"Population calibrated weight per dataset, standardised at mean 1 per dataset",,scale,,Left
+PVNonResponseWeight,Non-response weight (PVWeight_Standardised/RS_Designweight_mean1),,scale,,Left
+PVWeight_Standardised2,"Population calibrated weight per dataset, standardised at mean 1 per dataset, additional YP included",,scale,,Left
+CS_Panel_Mar24,Current status: On panel? (Mar 2024),,nominal,,Left
+PanelWeight_Mar24,Panel weight (Mar 2024) post-calibration to APS 2022,,scale,,Left
+PanelWeight_Mar24_trimmed,PanelWeight_Mar24 but trimmed into 1/6-6*expected median,,scale,,Left
+PanelWeight_Mar24_trimmed2,PanelWeight_Mar24 but trimmed into 1/3-3*expected median,,scale,,Left
+ScaledPanelWeight_Mar24,"PanelWeight_Mar24, standardised at mean 1",,scale,,Left
+ScaledPanelWeight_Mar24_trimmed,"PanelWeight_Mar24_trimmed, standardised at mean 1",,scale,,Left
+ScaledPanelWeight_Mar24_trimmed2,"PanelWeight_Mar24_trimmed2, standardised at mean 1",,scale,,Left
+CS_Age_Exact,"Current status: Age in years, derived from data collection date and RS_AgeCrudeDOB",,scale,,Left
+CS_Age_TenYearGroup,"Current status: Age group, derived from CS_Age_Exact",,nominal,,Left
+CS_Region_N,Current Status: Region (numeric),,nominal,,Left
+CS_Panel,Current status: On panel?,,nominal,,Left
+CS_Region2,"Region level 2, weighting categories (England only)",,nominal,,Left

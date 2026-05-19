@@ -1,0 +1,2315 @@
+---
+title: "Replication Code: AI Labeling Reduces the Perceived Accuracy of Online Content but Has Limited Broader Effects"
+author: "Chuyao Wang, Patrick Sturgis, Daniel de Kadt"
+date: "2026"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+options(tibble.print_max = Inf, tibble.width = Inf, dplyr.print_max = Inf)
+```
+
+# Setup
+
+## Install and Load Packages
+
+```{r packages}
+required_packages <- c(
+  "tidyverse", "survey", "sandwich", "lmtest", "car",
+  "ggplot2", "patchwork", "broom",
+  "MASS", "ordinal", "kableExtra", "cobalt", "WeightIt",
+  "dplyr", "tidyr", "conflicted"
+)
+for (pkg in required_packages) {
+  if (!requireNamespace(pkg, quietly = TRUE)) install.packages(pkg, quietly = TRUE)
+}
+
+suppressPackageStartupMessages(library(tidyverse))
+suppressPackageStartupMessages(library(survey))
+library(sandwich)
+library(lmtest)
+library(car)
+library(dplyr)
+library(patchwork)
+library(conflicted)
+library(kableExtra)
+library(broom)
+
+conflicts_prefer(dplyr::filter)
+conflicts_prefer(dplyr::select)
+```
+
+## Create Output Directories
+
+```{r directories}
+dir.create("figures", showWarnings = FALSE)
+dir.create("tables", showWarnings = FALSE)
+```
+
+## Load Data
+
+```{r data-load}
+data <- read.csv("data/data_trimmed.csv", stringsAsFactors = FALSE, na.strings = "")
+cat("Data loaded:", nrow(data), "observations,", ncol(data), "variables\n")
+set.seed(2024)  # For reproducible jitter in figures
+```
+
+
+# Descriptive Statistics
+
+## Figure 1: Baseline Awareness of Generative AI
+
+```{r figure-1-ai-awareness, fig.width=12, fig.height=6}
+# Load required libraries
+library(ggplot2)
+library(dplyr)
+
+# Filter data to include only valid responses (0-5)
+data_filtered <- data %>%
+  filter(awareness_AI_recoded %in% c(0, 1, 2, 3, 4, 5))
+
+# Calculate total sample size for this question
+n_total <- nrow(data_filtered)
+
+# Create frequency table and calculate percentages with survey weights
+awareness_summary <- data_filtered %>%
+  group_by(awareness_AI_recoded) %>%
+  summarise(
+    count = n(),
+    weighted_count = sum(PV45E_Weight, na.rm = TRUE)  # Using PV45E_Weight variable
+  ) %>%
+  mutate(percentage = (weighted_count / sum(weighted_count)) * 100)
+
+# Create factor with proper labels
+awareness_summary$awareness_label <- factor(
+  awareness_summary$awareness_AI_recoded,
+  levels = c(0, 1, 2, 3, 4, 5),
+  labels = c("Don't Know\nor not sure", "Nothing at all", "Not very much",
+             "A small amount", "Quite a lot", "A great deal")
+)
+
+# Create the bar chart
+p <- ggplot(awareness_summary, aes(x = awareness_label, y = percentage)) +
+  geom_bar(stat = "identity", fill = "gray60", color = "black", width = 0.8) +
+  geom_text(aes(label = paste0(format(round(percentage)), "%")),
+            vjust = -0.5, nudge_y = 0.5,
+            size = 5.5, fontface = "bold") +  
+  # Customize axes
+  scale_y_continuous(limits = c(0, 40),
+                     breaks = seq(0, 40, by = 10),
+                     expand = c(0, 0)) +
+
+    scale_x_discrete(expand = expansion(mult = c(0.05, 0.05), add = c(0.5, 0.5))) +
+  
+  labs(x = "Level of Generative AI Awareness",
+       y = "Percentage of Respondents (%)") +
+
+  # Customize theme with increased text sizes
+  theme_classic() +
+  theme(
+        axis.text.x = element_text(angle = 0, hjust = 0.5, size = 14, face = "bold"),  
+    axis.text.y = element_text(size = 14, face = "bold",  
+                               margin = margin(t = 5, r = 0, b = 0, l = 0)),
+    axis.title.x = element_text(size = 16, face = "bold",  
+                                margin = margin(t = 15, r = 0, b = 0, l = 0)),
+    axis.title.y = element_text(size = 16, face = "bold",  
+                                margin = margin(t = 0, r = 15, b = 0, l = 0)),
+        plot.margin = unit(c(0.5, 0.5, 0.5, 0.5), "cm"),
+    panel.grid.major.y = element_line(color = "gray80", linetype = "dashed")
+  )
+
+# Adjust plot to accommodate the note
+p <- p + coord_cartesian(clip = "off")
+
+# For wider display in notebook/colab
+options(repr.plot.width = 12, repr.plot.height = 6)
+
+print(p)
+
+# Save the plot with higher resolution
+ggsave("figures/figure_1_ai_awareness.png", plot = p,
+       width = 18, height = 12,  # Changed from 10x5 to 18x12
+       dpi = 1200)  # Increased from 300 to 1200
+
+# Save as high-resolution PDF
+ggsave("figures/figure_1_ai_awareness.pdf", plot = p,
+       width = 18, height = 12, units = "cm", device = cairo_pdf)  # cairo_pdf avoids font issues
+```
+
+
+# Main Analysis: Weighted Least Squares (Appendix D)
+
+## WLS Regression with HC2 Robust Standard Errors
+
+```{r wls-weighted-models}
+# Building models by Salience only, Labeling only, Promotion only, Salience + Labeling, Labeling + Promotion, Salience + Promotion, Salience + Labeling + Promotion
+
+# ==============================
+# PART 0: Data Preparation
+# ==============================
+library(dplyr)
+library(tidyr)
+library(broom)
+library(survey)
+library(sandwich)
+library(lmtest)
+
+options(tibble.print_max = Inf)
+options(tibble.print_min = Inf)
+options(tibble.width = Inf)
+options(dplyr.print_max = Inf)
+
+# Assume 'data' is your dataset.
+# Convert outcome variables from ordered factors to numeric.
+data <- data %>%
+  mutate(
+    perceived_accuracy = as.numeric(as.character(perceived_accuracy)),
+    interest_UBI_recoded = as.numeric(as.character(interest_UBI_recoded)),
+    support_UBI = as.numeric(as.character(support_UBI)),
+    concern_misinformation = as.numeric(as.character(concern_misinformation))
+  )
+
+data <- data %>% filter(!is.na(PV45E_Weight))
+svy_design <- svydesign(ids = ~1, weights = ~PV45E_Weight, data = data)
+
+# ==============================
+# PART 1: Fit the Seven Models for Each Outcome
+# ==============================
+
+# Define the four outcome variables.
+outcomes <- c("perceived_accuracy", "interest_UBI_recoded", "support_UBI", "concern_misinformation")
+
+# Define model names and corresponding formulas.
+model_names <- c("Model_1", "Model_2", "Model_3", "Model_4", "Model_5", "Model_6", "Model_7")
+
+model_formulas <- list(
+  Model_1 = function(outcome) as.formula(paste(outcome, "~ disclosure_experiment")),
+  Model_2 = function(outcome) as.formula(paste(outcome, "~ salience_experiment")),
+  Model_3 = function(outcome) as.formula(paste(outcome, "~ persuasion_experiment")),
+  Model_4 = function(outcome) as.formula(paste(outcome, "~ disclosure_experiment + salience_experiment + disclosure_experiment:salience_experiment")),
+  Model_5 = function(outcome) as.formula(paste(outcome, "~ disclosure_experiment + persuasion_experiment + disclosure_experiment:persuasion_experiment")),
+  Model_6 = function(outcome) as.formula(paste(outcome, "~ salience_experiment + persuasion_experiment + salience_experiment:persuasion_experiment")),
+  Model_7 = function(outcome) as.formula(paste(outcome, "~ disclosure_experiment + salience_experiment + persuasion_experiment + disclosure_experiment:salience_experiment + disclosure_experiment:persuasion_experiment + salience_experiment:persuasion_experiment + disclosure_experiment:salience_experiment:persuasion_experiment"))
+)
+
+# Initialize empty list to store models
+model_list <- list()
+
+hc_robustness_checks <- list()
+
+# Fit survey-weighted GLMs
+for (outcome in outcomes) {
+  for (model_name in model_names) {
+    model_formula <- model_formulas[[model_name]](outcome)
+    model_key <- paste(model_name, outcome, sep = "___")
+
+    message("Fitting: ", model_key)  # Add progress log
+
+    # Try-catch to handle failed models gracefully
+    fit_try <- tryCatch({
+      svyglm(model_formula, design = svy_design)
+    }, error = function(e) {
+      message("Failed to fit ", model_key, ": ", e$message)
+      return(NULL)
+    })
+
+    if (!is.null(fit_try)) {
+      model_list[[model_key]] <- fit_try
+
+            hc_types <- c("HC0", "HC1", "HC2", "HC3")
+      hc_results <- list()
+
+      for (hc_type in hc_types) {
+        tryCatch({
+          # Extract the underlying lm object from svyglm
+          lm_model <- fit_try
+          class(lm_model) <- "lm"  # Temporarily treat as lm for vcovHC
+
+          # Calculate robust covariance matrix
+          vcov_robust <- vcovHC(lm_model, type = hc_type,
+                                omega = fit_try$survey.design$pweights)
+
+          # Get coefficients with robust SEs
+          coef_robust <- coeftest(lm_model, vcov = vcov_robust)
+
+          # Extract p-values for significance checking
+          p_values <- coef_robust[, "Pr(>|t|)"]
+          sig_levels <- case_when(
+            p_values < 0.001 ~ "***",
+            p_values < 0.01 ~ "**",
+            p_values < 0.05 ~ "*",
+            TRUE ~ ""
+          )
+
+          hc_results[[hc_type]] <- list(
+            coef = coef_robust,
+            p_values = p_values,
+            sig_levels = sig_levels
+          )
+        }, error = function(e) {
+          message("Failed to compute ", hc_type, " for ", model_key, ": ", e$message)
+          hc_results[[hc_type]] <- NULL
+        })
+      }
+
+      hc_robustness_checks[[model_key]] <- hc_results
+    }
+  }
+}
+
+# Check number of successfully fitted models
+message("Number of models fitted: ", length(model_list))
+
+# ==============================
+# PART 2: Create the Summary Table of Model Results (Using HC2)
+# ==============================
+results_list <- lapply(names(model_list), function(model_key) {
+  model_fit <- model_list[[model_key]]
+
+    if (!is.null(hc_robustness_checks[[model_key]]) &&
+      !is.null(hc_robustness_checks[[model_key]][["HC2"]])) {
+
+    coef_robust <- hc_robustness_checks[[model_key]][["HC2"]]$coef
+
+    # Convert to tidy format
+    tidy_res <- data.frame(
+      term = rownames(coef_robust),
+      estimate = coef_robust[, "Estimate"],
+      std.error = coef_robust[, "Std. Error"],
+      statistic = coef_robust[, "t value"],
+      p.value = coef_robust[, "Pr(>|t|)"],
+      stringsAsFactors = FALSE
+    )
+  } else {
+    # Fallback to original tidy if HC2 computation failed
+    tidy_res <- tidy(model_fit)
+  }
+
+  # Split the model_key by "___" to extract the outcome and model name.
+  split_key <- unlist(strsplit(model_key, "___"))
+  tidy_res$Model <- split_key[1]
+  tidy_res$outcome <- split_key[2]
+  return(tidy_res)
+})
+combined_results <- do.call(rbind, results_list)
+
+# Exclude the intercept, select relevant columns, and add readable labels and formatting.
+summary_results <- combined_results %>%
+  filter(term != "(Intercept)") %>%   # Exclude intercept rows
+  select(Model, term, outcome, estimate, std.error, p.value) %>%
+  mutate(
+    # Add human-readable labels for treatment combinations (Conditions column will display " × ").
+    `Treatment Combinations` = case_when(
+      term == "salience_experiment" ~ "Informational Priming",
+      term == "disclosure_experiment" ~ "AI Labeling",
+      term == "persuasion_experiment" ~ "One-sided Framing",
+      term == "disclosure_experiment:salience_experiment" ~ "AI Labeling × Informational Priming",
+      term == "salience_experiment:disclosure_experiment" ~ "AI Labeling × Informational Priming",
+      term == "salience_experiment:persuasion_experiment" ~ "Informational Priming × One-sided Framing",
+      term == "persuasion_experiment:salience_experiment" ~ "Informational Priming × One-sided Framing",
+      term == "disclosure_experiment:persuasion_experiment" ~ "AI Labeling × One-sided Framing",
+      term == "persuasion_experiment:disclosure_experiment" ~ "AI Labeling × One-sided Framing",
+      term == "disclosure_experiment:salience_experiment:persuasion_experiment" ~ "AI Labeling × Informational Priming × One-sided Framing",
+      term == "salience_experiment:disclosure_experiment:persuasion_experiment" ~ "AI Labeling × Informational Priming × One-sided Framing",
+      term == "persuasion_experiment:disclosure_experiment:salience_experiment" ~ "AI Labeling × Informational Priming × One-sided Framing",
+      TRUE ~ term
+    ),
+    # Add readable names for models (keep " + " in the Model column).
+    Model = case_when(
+      Model == "Model_1" ~ "1: AI Labeling",
+      Model == "Model_2" ~ "2: Informational Priming",
+      Model == "Model_3" ~ "3: One-sided Framing",
+      Model == "Model_4" ~ "4: AI Labeling + Informational Priming",
+      Model == "Model_5" ~ "5: AI Labeling + One-sided Framing",
+      Model == "Model_6" ~ "6: Informational Priming + One-sided Framing",
+      Model == "Model_7" ~ "7: AI Labeling + Informational Priming + One-sided Framing",
+      TRUE ~ Model
+    ),
+    # Add significance markers based on p-values.
+    significance = case_when(
+      p.value < 0.001 ~ "***",
+      p.value < 0.01 ~ "**",
+      p.value < 0.05 ~ "*",
+      TRUE ~ ""
+    ),
+    formatted_result = paste0(
+      formatC(estimate, format = "f", digits = 3),
+      " (",
+      formatC(std.error, format = "f", digits = 3),
+      ")",
+      significance
+    ))
+
+# Check for duplicate rows.
+duplicates <- summary_results %>%
+  group_by(Model, `Treatment Combinations`, outcome) %>%
+  summarise(n = n(), .groups = "drop") %>%
+  filter(n > 1L)
+print("Duplicates found:")
+if (nrow(duplicates) > 0) {
+  print(as.data.frame(duplicates), row.names = FALSE)
+} else {
+  print(duplicates)
+}
+
+# Resolve duplicates by concatenating results if duplicates exist.
+summary_results <- summary_results %>%
+  group_by(Model, `Treatment Combinations`, outcome) %>%
+  summarize(
+    formatted_result = paste(formatted_result, collapse = "; "),
+    .groups = "drop"
+  )
+
+# Pivot the table so that outcomes become columns.
+summary_table <- summary_results %>%
+  pivot_wider(
+    names_from = outcome,
+    values_from = formatted_result
+  ) %>%
+  # Modified: Order the Conditions (Treatment Combinations) according to the specified order.
+  arrange(Model,
+          factor(`Treatment Combinations`, levels = c("AI Labeling", "Informational Priming", "One-sided Framing",
+                                                      "AI Labeling × Informational Priming", "AI Labeling × One-sided Framing",
+                                                      "Informational Priming × One-sided Framing",
+                                                      "AI Labeling × Informational Priming × One-sided Framing"))
+  )
+
+# Reorder columns and rename them for clarity.
+summary_table <- summary_table %>%
+  select(
+    Model, `Treatment Combinations`,
+    perceived_accuracy, interest_UBI_recoded, support_UBI, concern_misinformation
+  ) %>%
+  rename(
+    Conditions = `Treatment Combinations`,
+    `Perceived Accuracy` = perceived_accuracy,
+    `UBI Interest` = interest_UBI_recoded,
+    `UBI Support` = support_UBI,
+    `Misinformation Concern` = concern_misinformation
+  )
+
+# Output the final summary table and write to CSV.
+print(as.data.frame(summary_table), row.names = FALSE)
+
+cat("\n\nFull Summary Table (All Rows):\n")
+print(summary_table, n = Inf, width = Inf)
+write.csv(summary_table, "tables/table_D_wls_weighted.csv", row.names = FALSE)  
+
+# ==============================
+```
+
+
+## Formatted Tables (Appendix D)
+
+```{r wls-tables}
+options(knitr.table.format = "html")
+# ==============================
+# ==============================
+Table_D1 <- summary_table %>%
+  filter(Model %in% c("1: AI Labeling", "2: Informational Priming", "3: One-sided Framing")) %>%
+  select(-Model)
+
+n_rows_D1 <- nrow(Table_D1)
+
+# APPROACH 1: Step-by-step pipeline (recommended)
+tableD1_html <- kbl(
+  Table_D1,
+  align = "c",
+  caption = "<b>Table D1. Three models with effects of each treatment (Informational Priming, AI Labeling, One-sided Framing)</b>",
+  escape = FALSE,
+  format = "html"  # Explicitly set format
+) %>%
+  kable_classic(full_width = FALSE, html_font = "Arial")
+
+# Apply row styling
+tableD1_html <- tableD1_html %>%
+  row_spec(0, bold = TRUE, extra_css = "border-bottom: 2px solid black;")
+
+# Apply conditional row styling separately to avoid pipeline issues
+if (n_rows_D1 >= 1) {
+  tableD1_html <- tableD1_html %>%
+    row_spec(1, extra_css = "border-bottom: 1px dashed #666; height: 25px;")
+}
+if (n_rows_D1 >= 2) {
+  tableD1_html <- tableD1_html %>%
+    row_spec(2, extra_css = "border-bottom: 1px dashed #666; height: 25px;")
+}
+if (n_rows_D1 >= 3) {
+  tableD1_html <- tableD1_html %>%
+    row_spec(3, extra_css = "border-bottom: 2px solid black; height: 25px;")
+}
+
+# Apply column styling before footnote
+tableD1_html <- tableD1_html %>%
+  column_spec(1:5, extra_css = "padding-left: 20px; padding-right: 20px;")
+
+# Add footnote last
+tableD1_html <- tableD1_html %>%
+  footnote(
+    footnote_as_chunk = TRUE,
+    title_format = c(),
+    general_title = "",
+    general = "<span style='font-size:14px;'>Note: Each model (with survey weights) includes a single treatment variable only. <br> The format is Coefficient (Robust Standard Error). Significance: ***p &lt; 0.001, **p &lt; 0.01, *p &lt; 0.05.</span>",
+    escape = FALSE
+  )
+
+
+save_kable(tableD1_html, "tables/table_D1.html")
+
+# ==============================
+# ==============================
+Table_D2_Model4 <- summary_table %>%
+  filter(Model == "4: AI Labeling + Informational Priming") %>%
+  select(-Model)
+Table_D2_Model6 <- summary_table %>%
+  filter(Model == "6: Informational Priming + One-sided Framing") %>%
+  select(-Model)
+Table_D2_Model5 <- summary_table %>%
+  filter(Model == "5: AI Labeling + One-sided Framing") %>%
+  select(-Model)
+
+Table_D2 <- bind_rows(
+  Table_D2_Model4 %>% filter(Conditions == "AI Labeling"),
+  Table_D2_Model4 %>% filter(Conditions == "Informational Priming"),
+  Table_D2_Model4 %>% filter(Conditions == "AI Labeling × Informational Priming"),
+  Table_D2_Model5 %>% filter(Conditions == "AI Labeling"),
+  Table_D2_Model5 %>% filter(Conditions == "One-sided Framing"),
+  Table_D2_Model5 %>% filter(Conditions == "AI Labeling × One-sided Framing"),
+  Table_D2_Model6 %>% filter(Conditions == "Informational Priming"),
+  Table_D2_Model6 %>% filter(Conditions == "One-sided Framing"),
+  Table_D2_Model6 %>% filter(Conditions == "Informational Priming × One-sided Framing")
+)
+
+cat("Table_D2 has", nrow(Table_D2), "rows\n")
+
+# Create base table with explicit format
+tableD2_html <- kbl(
+  Table_D2,
+  align = "c",
+  caption = "<b>Table D2. Three models with effects of any two treatments and their interaction</b>",
+  escape = FALSE,
+  format = "html"  # Explicitly set format
+) %>%
+  kable_classic(full_width = FALSE, html_font = "Arial") %>%
+  row_spec(0, bold = TRUE, extra_css = "border-bottom: 2px solid black;")
+
+# Apply row styling conditionally
+if (nrow(Table_D2) >= 9) {
+  tableD2_html <- tableD2_html %>%
+    row_spec(1:2, extra_css = "height: 25px;") %>%
+    row_spec(3, extra_css = "border-bottom: 1px dashed #666; height: 25px;") %>%
+    row_spec(4:5, extra_css = "height: 25px;") %>%
+    row_spec(6, extra_css = "border-bottom: 1px dashed #666; height: 25px;") %>%
+    row_spec(7:8, extra_css = "height: 25px;") %>%
+    row_spec(9, extra_css = "border-bottom: 2px solid black; height: 25px;")
+}
+
+# Apply column styling
+tableD2_html <- tableD2_html %>%
+  column_spec(1:5, extra_css = "padding-left: 20px; padding-right: 20px;")
+
+# Add footnote last
+tableD2_html <- tableD2_html %>%
+  footnote(
+    footnote_as_chunk = TRUE,
+    title_format = c(),
+    general_title = "",
+    general = "<span style='font-size:14px;'>Note: Each model (with survey weights) includes two of the three treatments with their interaction term. <br> The format is Coefficient (Robust Standard Error). Significance: ***p &lt; 0.001, **p &lt; 0.01, *p &lt; 0.05.</span>",
+    escape = FALSE
+  )
+
+save_kable(tableD2_html, "tables/table_D2.html")
+
+# ==============================
+# ==============================
+Table_D3 <- summary_table %>%
+  filter(Model == "7: AI Labeling + Informational Priming + One-sided Framing") %>%
+  select(-Model)
+
+# Create base table with explicit format
+tableD3_html <- kbl(
+  Table_D3,
+  align = "c",
+  caption = "<b>Table D3. The full model with main, two-way, and three-way interaction effects</b>",
+  escape = FALSE,
+  format = "html"  # Explicitly set format
+) %>%
+  kable_classic(full_width = FALSE, html_font = "Arial") %>%
+  row_spec(0, bold = TRUE, extra_css = "border-bottom: 2px solid black;")
+
+# Apply row styling
+if (nrow(Table_D3) > 0) {
+  tableD3_html <- tableD3_html %>%
+    row_spec(nrow(Table_D3), extra_css = "border-bottom: 2px solid black;") %>%
+    row_spec(1:nrow(Table_D3), extra_css = "height: 25px;")
+}
+
+# Apply column styling
+tableD3_html <- tableD3_html %>%
+  column_spec(1:5, extra_css = "padding-left: 20px; padding-right: 20px;")
+
+# Add footnote last
+tableD3_html <- tableD3_html %>%
+  footnote(
+    footnote_as_chunk = TRUE,
+    title_format = c(),
+    general_title = "",
+    general = "<span style='font-size:14px;'>Note: The model (with survey weights) includes all three treatments, all three two-way interactions, and the three-way interaction. <br> The format is Coefficient (Robust Standard Error). Significance: ***p &lt; 0.001, **p &lt; 0.01, *p &lt; 0.05.</span>",
+    escape = FALSE
+  )
+
+save_kable(tableD3_html, "tables/table_D3.html")
+```
+
+
+# Figures
+
+## Figure 2: Main Effects of AI Labeling
+
+```{r figure-2-main-effects, fig.width=16, fig.height=12}
+#===============
+# Load packages
+#===============
+library(ggplot2)
+library(dplyr)
+library(patchwork)
+library(survey)
+
+options(repr.plot.width = 16, repr.plot.height = 12, repr.plot.res = 200)
+
+#===============
+# 0. Data preparation & survey design specification
+#===============
+# Assume data is loaded with the following variables:
+#   - Outcomes: perceived_accuracy, interest_UBI_recoded, support_UBI, concern_misinformation
+#   - Treatment: disclosure_experiment (0=No Labeling, 1=Labeling)
+#   - Weights: PV45E_Weight
+
+data <- data %>%
+  mutate(across(
+    c(perceived_accuracy, interest_UBI_recoded, support_UBI, concern_misinformation),
+    ~ as.numeric(as.character(.))
+  )) %>%
+  filter(!is.na(PV45E_Weight))
+
+svy_design <- svydesign(
+  ids     = ~1,
+  weights = ~PV45E_Weight,
+  data    = data
+)
+
+# Human-readable labels for outcome variables
+
+#===============
+# 1. Plotting function
+#===============
+plot_main_effect <- function(data, design, outcome_var,
+                             treatment_var = "disclosure_experiment",
+                             treat_label   = "AI Labeling") {
+
+  # Calculate survey-weighted means and standard errors
+  summary_df <- svyby(
+    as.formula(paste0("~", outcome_var)),
+    by      = as.formula(paste0("~", treatment_var)),
+    design  = design,
+    FUN     = svymean,
+    vartype = "se",
+    na.rm   = TRUE
+  )
+
+  # Reconstruct data frame based on row names rather than column values
+  summary_df <- summary_df %>%
+    mutate(
+      treat_group = factor(
+        case_when(
+          # Handle numeric row names from disclosure_experiment (0/1)
+          row.names(.) == "1" ~ treat_label,
+          row.names(.) == "0" ~ "No Labeling",
+          TRUE ~ "Unknown"
+        ),
+        levels = c(treat_label, "No Labeling")
+      ),
+      mean = .data[[outcome_var]],
+      se = se  # svyby creates a simple "se" column
+    ) %>%
+    filter(treat_group != "Unknown")
+
+  # Create appropriate grouping variables for background points - extract data from survey design
+  survey_data <- design$variables  # Extract data from survey design object
+
+  # If factor, display factor levels
+
+
+
+  # Step-by-step filtering diagnostics
+  step1 <- survey_data %>%
+    mutate(
+      treat_group_jitter = factor(
+        case_when(
+          # Handle integer values 0 and 1
+          .data[[treatment_var]] == 1 ~ treat_label,
+          .data[[treatment_var]] == 0 ~ "No Labeling",
+          TRUE ~ "Unknown"
+        ),
+        levels = c(treat_label, "No Labeling")
+      )
+    )
+
+
+  step2 <- step1 %>% filter(treat_group_jitter != "Unknown")
+
+  data_for_plot <- step2 %>% filter(!is.na(.data[[outcome_var]]))
+
+
+
+  # Calculate Average Treatment Effect (ATE) & p-value
+  if(nrow(summary_df) == 2) {
+    # Ensure correct order: treatment (1) - control (0)
+    treated_idx <- which(summary_df$treat_group == treat_label)
+    control_idx <- which(summary_df$treat_group == "No Labeling")
+
+    ate     <- summary_df$mean[treated_idx] - summary_df$mean[control_idx]
+    se_diff <- sqrt(summary_df$se[treated_idx]^2 + summary_df$se[control_idx]^2)
+    z       <- ate / se_diff
+    p_val   <- 2 * (1 - pnorm(abs(z)))
+  } else {
+    ate <- NA
+    p_val <- NA
+  }
+
+  # Annotation text
+  if(!is.na(ate)) {
+    # Use abbreviated form for all plots now with bold formatting
+    label_text <- paste0(
+      'bold("ATE = ', sprintf("%.3f", ate),
+      ',")~bolditalic(p)~bold("= ', sprintf("%.3f", p_val), '")'
+    )
+  } else {
+    label_text <- 'bold("ATE calculation failed")'
+  }
+
+  # Adjust y-axis for Policy Interest
+  y_breaks <- if(outcome_var == "interest_UBI_recoded") 1:4 else 1:5
+  y_limits <- if(outcome_var == "interest_UBI_recoded") c(1, 4) else c(1, 5)
+  # Adjust annotation position for both y-axis scales
+  annotation_y <- if(outcome_var == "interest_UBI_recoded") 3.6 else 4.5
+
+  # Create plot
+  p <- ggplot() +
+    # Background points - using new grouping variable
+    geom_jitter(data = data_for_plot,
+                aes(x = treat_group_jitter, y = .data[[outcome_var]]),
+                width = 0.2, height = 0.3, alpha = 0.3, color = "gray70", size = 0.8) +
+    # Display means as horizontal lines
+    geom_segment(data = summary_df,
+                 aes(x = as.numeric(treat_group) - 0.07,
+                     xend = as.numeric(treat_group) + 0.07,
+                     y = mean,
+                     yend = mean),
+                 linewidth = 2, color = "black") +
+    # Add mean value text to the right of horizontal line
+    geom_text(data = summary_df,
+              aes(x = as.numeric(treat_group) + 0.1,  # Position to the right
+                  y = mean,
+                  label = paste0("Mean = ", sprintf("%.3f", mean))),
+              size = 6, fontface = "bold", hjust = 0) +
+    # 95% CI thick vertical line
+    geom_errorbar(data = summary_df,
+                  aes(x = treat_group,
+                      ymin = mean - 1.96*se,
+                      ymax = mean + 1.96*se),
+                  width = 0, linewidth = 6, color = "black") +
+    # 99% CI thin vertical line
+    geom_errorbar(data = summary_df,
+                  aes(x = treat_group,
+                      ymin = mean - 2.576*se,
+                      ymax = mean + 2.576*se),
+                  width = 0, linewidth = 2, color = "black") +
+    # Adjusted y-axis based on outcome variable
+    scale_y_continuous(breaks = y_breaks) +
+    coord_cartesian(ylim = y_limits) +
+    # Simplified axis label (removed from plot area)
+    labs(x = NULL, y = NULL) +
+    # Increased base_size and text sizes
+    theme_minimal(base_size = 18) +
+    theme(
+      axis.text.x = element_text(face = "bold", size = 20),
+      axis.text.y = element_text(face = "bold", size = 20),
+      plot.margin = margin(t = 20, r = 10, b = 20, l = 10, unit = "pt"),
+      panel.grid.minor.y = element_blank()  # Remove non-integer horizontal grid lines
+    ) +
+    # Adjusted annotation position and font size
+    # parse = TRUE allows italic formatting for p-value
+    annotate("text", x = 1.02, y = annotation_y, label = label_text, size = 7, fontface = "bold", parse = TRUE, hjust = 0)
+
+  return(p)
+}
+
+#===============
+# 2. Four subplot panels
+#===============
+# Create plots without y-axis labels (they will be added as titles)
+p1 <- plot_main_effect(data, svy_design, "perceived_accuracy")
+p2 <- plot_main_effect(data, svy_design, "interest_UBI_recoded")
+p3 <- plot_main_effect(data, svy_design, "support_UBI")
+p4 <- plot_main_effect(data, svy_design, "concern_misinformation")
+
+# Add individual titles to each plot with larger, bolder text
+p1 <- p1 + ggtitle("Perceived Accuracy") +
+  theme(plot.title = element_text(size = 20, face = "bold", hjust = 0.5, margin = margin(b = 10)))
+p2 <- p2 + ggtitle("Policy Interest") +
+  theme(plot.title = element_text(size = 20, face = "bold", hjust = 0.5, margin = margin(b = 10)))
+p3 <- p3 + ggtitle("Policy Support") +
+  theme(plot.title = element_text(size = 20, face = "bold", hjust = 0.5, margin = margin(b = 10)))
+p4 <- p4 + ggtitle("Misinformation Concern") +
+  theme(plot.title = element_text(size = 20, face = "bold", hjust = 0.5, margin = margin(b = 10)))
+
+#===============
+# 3. Combine panels
+#===============
+
+# Removed overall title, increased caption size
+# Using plot_layout to control subplot spacing
+final_plot <- (p1 | p2) / (p3 | p4) +
+  plot_layout(guides = "collect") +
+  plot_annotation(
+    theme = theme(
+      plot.caption = element_text(size = 16, face = "italic", hjust = 0.5),
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.spacing = unit(0, "lines")
+    )
+  ) &
+  theme(plot.margin = margin(20, 10, 20, 10))
+
+# Display plot
+print(final_plot)
+
+# Save with very high DPI for publication quality
+ggsave("figures/figure_2_main_effects.png",
+       plot = final_plot,
+       width = 16,
+       height = 12,
+       dpi = 600,
+       bg = "white")
+
+# Also save as PDF for vector graphics (infinite resolution)
+ggsave("figures/figure_2_main_effects.pdf",
+       plot = final_plot,
+       width = 16,
+       height = 12,
+       bg = "white")
+
+
+```
+
+
+## Appendix G: Main Effects of Informational Priming
+
+```{r figure-G-priming-effects, fig.width=16, fig.height=12}
+#===============
+# Load packages
+#===============
+library(ggplot2)
+library(dplyr)
+library(patchwork)
+library(survey)
+
+options(repr.plot.width = 16, repr.plot.height = 12, repr.plot.res = 200)
+
+#===============
+# 0. Data preparation & survey design specification
+#===============
+# Assume data is loaded with the following variables:
+#   - Outcomes: perceived_accuracy, interest_UBI_recoded, support_UBI, concern_misinformation
+#   - Treatment: disclosure_experiment (0=No Labeling, 1=Labeling)
+#   - Weights: PV45E_Weight
+
+data <- data %>%
+  mutate(across(
+    c(perceived_accuracy, interest_UBI_recoded, support_UBI, concern_misinformation),
+    ~ as.numeric(as.character(.))
+  )) %>%
+  filter(!is.na(PV45E_Weight))
+
+svy_design <- svydesign(
+  ids     = ~1,
+  weights = ~PV45E_Weight,
+  data    = data
+)
+
+# Human-readable labels for outcome variables
+
+#===============
+# 1. Plotting function
+#===============
+plot_main_effect <- function(data, design, outcome_var,
+                             treatment_var = "salience_experiment",
+                             treat_label   = "Informational Priming") {
+
+  # Calculate survey-weighted means and standard errors
+  summary_df <- svyby(
+    as.formula(paste0("~", outcome_var)),
+    by      = as.formula(paste0("~", treatment_var)),
+    design  = design,
+    FUN     = svymean,
+    vartype = "se",
+    na.rm   = TRUE
+  )
+
+  # Reconstruct data frame based on row names rather than column values
+  summary_df <- summary_df %>%
+    mutate(
+      treat_group = factor(
+        case_when(
+          # Handle numeric row names from disclosure_experiment (0/1)
+          row.names(.) == "1" ~ treat_label,
+          row.names(.) == "0" ~ "No Priming",
+          TRUE ~ "Unknown"
+        ),
+        levels = c(treat_label, "No Priming")
+      ),
+      mean = .data[[outcome_var]],
+      se = se  # svyby creates a simple "se" column
+    ) %>%
+    filter(treat_group != "Unknown")
+
+  # Create appropriate grouping variables for background points - extract data from survey design
+  survey_data <- design$variables  # Extract data from survey design object
+
+  # If factor, display factor levels
+
+
+
+  # Step-by-step filtering diagnostics
+  step1 <- survey_data %>%
+    mutate(
+      treat_group_jitter = factor(
+        case_when(
+          # Handle integer values 0 and 1
+          .data[[treatment_var]] == 1 ~ treat_label,
+          .data[[treatment_var]] == 0 ~ "No Priming",
+          TRUE ~ "Unknown"
+        ),
+        levels = c(treat_label, "No Priming")
+      )
+    )
+
+
+  step2 <- step1 %>% filter(treat_group_jitter != "Unknown")
+
+  data_for_plot <- step2 %>% filter(!is.na(.data[[outcome_var]]))
+
+
+
+  # Calculate Average Treatment Effect (ATE) & p-value
+  if(nrow(summary_df) == 2) {
+    # Ensure correct order: treatment (1) - control (0)
+    treated_idx <- which(summary_df$treat_group == treat_label)
+    control_idx <- which(summary_df$treat_group == "No Priming")
+
+    ate     <- summary_df$mean[treated_idx] - summary_df$mean[control_idx]
+    se_diff <- sqrt(summary_df$se[treated_idx]^2 + summary_df$se[control_idx]^2)
+    z       <- ate / se_diff
+    p_val   <- 2 * (1 - pnorm(abs(z)))
+  } else {
+    ate <- NA
+    p_val <- NA
+  }
+
+  # Annotation text
+  if(!is.na(ate)) {
+    # Use abbreviated form for all plots now with bold formatting
+    label_text <- paste0(
+      'bold("ATE = ', sprintf("%.3f", ate),
+      ',")~bolditalic(p)~bold("= ', sprintf("%.3f", p_val), '")'
+    )
+  } else {
+    label_text <- 'bold("ATE calculation failed")'
+  }
+
+  # Adjust y-axis for Policy Interest
+  y_breaks <- if(outcome_var == "interest_UBI_recoded") 1:4 else 1:5
+  y_limits <- if(outcome_var == "interest_UBI_recoded") c(1, 4) else c(1, 5)
+  # Adjust annotation position for both y-axis scales
+  annotation_y <- if(outcome_var == "interest_UBI_recoded") 3.6 else 4.5
+
+  # Create plot
+  p <- ggplot() +
+    # Background points - using new grouping variable
+    geom_jitter(data = data_for_plot,
+                aes(x = treat_group_jitter, y = .data[[outcome_var]]),
+                width = 0.2, height = 0.3, alpha = 0.3, color = "gray70", size = 0.8) +
+    # Display means as horizontal lines
+    geom_segment(data = summary_df,
+                 aes(x = as.numeric(treat_group) - 0.07,
+                     xend = as.numeric(treat_group) + 0.07,
+                     y = mean,
+                     yend = mean),
+                 linewidth = 2, color = "black") +
+    # Add mean value text to the right of horizontal line
+    geom_text(data = summary_df,
+              aes(x = as.numeric(treat_group) + 0.1,  # Position to the right
+                  y = mean,
+                  label = paste0("Mean = ", sprintf("%.3f", mean))),
+              size = 6, fontface = "bold", hjust = 0) +
+    # 95% CI thick vertical line
+    geom_errorbar(data = summary_df,
+                  aes(x = treat_group,
+                      ymin = mean - 1.96*se,
+                      ymax = mean + 1.96*se),
+                  width = 0, linewidth = 6, color = "black") +
+    # 99% CI thin vertical line
+    geom_errorbar(data = summary_df,
+                  aes(x = treat_group,
+                      ymin = mean - 2.576*se,
+                      ymax = mean + 2.576*se),
+                  width = 0, linewidth = 2, color = "black") +
+    # Adjusted y-axis based on outcome variable
+    scale_y_continuous(breaks = y_breaks) +
+    coord_cartesian(ylim = y_limits) +
+    # Simplified axis label (removed from plot area)
+    labs(x = NULL, y = NULL) +
+    # Increased base_size and text sizes
+    theme_minimal(base_size = 18) +
+    theme(
+      axis.text.x = element_text(face = "bold", size = 20),
+      axis.text.y = element_text(face = "bold", size = 20),
+      plot.margin = margin(t = 20, r = 10, b = 20, l = 10, unit = "pt"),
+      panel.grid.minor.y = element_blank()  # Remove non-integer horizontal grid lines
+    ) +
+    # Adjusted annotation position and font size
+    # parse = TRUE allows italic formatting for p-value
+    annotate("text", x = 1.02, y = annotation_y, label = label_text, size = 7, fontface = "bold", parse = TRUE, hjust = 0)
+
+  return(p)
+}
+
+#===============
+# 2. Four subplot panels
+#===============
+# Create plots without y-axis labels (they will be added as titles)
+p1 <- plot_main_effect(data, svy_design, "perceived_accuracy")
+p2 <- plot_main_effect(data, svy_design, "interest_UBI_recoded")
+p3 <- plot_main_effect(data, svy_design, "support_UBI")
+p4 <- plot_main_effect(data, svy_design, "concern_misinformation")
+
+# Add individual titles to each plot with larger, bolder text
+p1 <- p1 + ggtitle("Perceived Accuracy") +
+  theme(plot.title = element_text(size = 20, face = "bold", hjust = 0.5, margin = margin(b = 10)))
+p2 <- p2 + ggtitle("Policy Interest") +
+  theme(plot.title = element_text(size = 20, face = "bold", hjust = 0.5, margin = margin(b = 10)))
+p3 <- p3 + ggtitle("Policy Support") +
+  theme(plot.title = element_text(size = 20, face = "bold", hjust = 0.5, margin = margin(b = 10)))
+p4 <- p4 + ggtitle("Misinformation Concern") +
+  theme(plot.title = element_text(size = 20, face = "bold", hjust = 0.5, margin = margin(b = 10)))
+
+#===============
+# 3. Combine panels
+#===============
+
+# Removed overall title, increased caption size
+# Using plot_layout to control subplot spacing
+final_plot <- (p1 | p2) / (p3 | p4) +
+  plot_layout(guides = "collect") +
+  plot_annotation(
+    theme = theme(
+      plot.caption = element_text(size = 16, face = "italic", hjust = 0.5),
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.spacing = unit(0, "lines")
+    )
+  ) &
+  theme(plot.margin = margin(20, 10, 20, 10))
+
+# Display plot
+print(final_plot)
+
+# Save with very high DPI for publication quality
+ggsave("figures/figure_G_priming_effects.png",
+       plot = final_plot,
+       width = 16,
+       height = 12,
+       dpi = 600,
+       bg = "white")
+
+# Also save as PDF for vector graphics (infinite resolution)
+ggsave("figures/figure_G_priming_effects.pdf",
+       plot = final_plot,
+       width = 16,
+       height = 12,
+       bg = "white")
+
+
+```
+
+
+## Figure 3: AI Labeling x Informational Priming Interaction
+
+```{r figure-3-interaction, fig.width=16, fig.height=12}
+#===============
+# Load packages
+#===============
+library(ggplot2)
+library(dplyr)
+library(patchwork)
+library(survey)
+
+options(repr.plot.width = 16, repr.plot.height = 12, repr.plot.res = 200)
+
+#===============
+# 0. Data preparation & survey design specification
+#===============
+# Assume data is loaded with the following variables:
+#   - Outcomes: perceived_accuracy, interest_UBI_recoded, support_UBI, concern_misinformation
+#   - Treatments: disclosure_experiment (0=No Labeling, 1=Labeling)
+#                 salience_experiment (0=No Enhancement, 1=Salience Enhancement)
+#   - Weights: PV45E_Weight
+
+data <- data %>%
+  mutate(across(
+    c(perceived_accuracy, interest_UBI_recoded, support_UBI, concern_misinformation),
+    ~ as.numeric(as.character(.))
+  )) %>%
+  filter(!is.na(PV45E_Weight))
+
+svy_design <- svydesign(
+  ids     = ~1,
+  weights = ~PV45E_Weight,
+  data    = data
+)
+
+# Human-readable labels for outcome variables
+
+#===============
+# 1. Plotting function FOR INTERACTION EFFECTS
+#===============
+plot_interaction_effect <- function(data, design, outcome_var,
+                                   treatment1_var = "disclosure_experiment",
+                                   treatment2_var = "salience_experiment") {
+
+  # Create interaction variable in the design
+  design$variables <- design$variables %>%
+    mutate(
+      treatment_group = factor(
+        case_when(
+          .data[[treatment1_var]] == 0 & .data[[treatment2_var]] == 0 ~ "Control",
+          .data[[treatment1_var]] == 1 & .data[[treatment2_var]] == 0 ~ "AI Labeling",
+          .data[[treatment1_var]] == 0 & .data[[treatment2_var]] == 1 ~ "Informational Priming",
+          .data[[treatment1_var]] == 1 & .data[[treatment2_var]] == 1 ~ "Both"
+        ),
+        levels = c("Control", "AI Labeling", "Informational Priming", "Both")
+      )
+    )
+
+  # Update the survey design with the new variable
+  design_updated <- update(design, treatment_group = treatment_group)
+
+  # Calculate survey weighted means and SE for each group
+  summary_df <- svyby(
+    as.formula(paste0("~", outcome_var)),
+    by      = ~treatment_group,
+    design  = design_updated,
+    FUN     = svymean,
+    vartype = "se",
+    na.rm   = TRUE
+  )
+
+  # Clean up the summary dataframe
+  summary_df <- summary_df %>%
+    rename(
+      mean = !!outcome_var,
+      se = se
+    )
+
+  # Calculate difference-in-differences estimate (shown as ATE)
+  # ATE = (Both - Salience Enhancement) - (AI Labeling - Control)
+  mean_control <- summary_df$mean[summary_df$treatment_group == "Control"]
+  mean_ai_only <- summary_df$mean[summary_df$treatment_group == "AI Labeling"]
+  mean_salience_only <- summary_df$mean[summary_df$treatment_group == "Informational Priming"]
+  mean_both <- summary_df$mean[summary_df$treatment_group == "Both"]
+
+  se_control <- summary_df$se[summary_df$treatment_group == "Control"]
+  se_ai_only <- summary_df$se[summary_df$treatment_group == "AI Labeling"]
+  se_salience_only <- summary_df$se[summary_df$treatment_group == "Informational Priming"]
+  se_both <- summary_df$se[summary_df$treatment_group == "Both"]
+
+  # DiD estimate (interaction effect)
+  did_estimate <- (mean_both - mean_salience_only) - (mean_ai_only - mean_control)
+
+  # Standard error for DiD (assuming independence)
+  se_did <- sqrt(se_control^2 + se_ai_only^2 + se_salience_only^2 + se_both^2)
+
+  # Z-statistic and p-value
+  z_did <- did_estimate / se_did
+  p_val_did <- 2 * (1 - pnorm(abs(z_did)))
+
+  # Prepare data for background points
+  survey_data <- design_updated$variables
+  data_for_plot <- survey_data %>%
+    filter(!is.na(.data[[outcome_var]]), !is.na(treatment_group))
+
+  # Annotation text
+  label_text <- paste0(
+    'bold("Interaction Effect = ', sprintf("%.3f", did_estimate),
+    ',")~bolditalic(p)~bold("= ', sprintf("%.3f", p_val_did), '")'
+  )
+
+  # Adjust y-axis for Policy Interest
+  y_breaks <- if(outcome_var == "interest_UBI_recoded") 1:4 else 1:5
+  y_limits <- if(outcome_var == "interest_UBI_recoded") c(1, 4) else c(1, 5)
+  annotation_y <- if(outcome_var == "interest_UBI_recoded") 3.6 else 4.5
+
+  # Create custom x-axis positions without spacing between middle groups
+  x_positions <- c(1, 2, 3, 4)
+  summary_df$x_pos <- x_positions
+
+  # Create plot
+  p <- ggplot() +
+    # Background points
+    geom_jitter(data = data_for_plot,
+                aes(x = as.numeric(treatment_group),
+                    y = .data[[outcome_var]]),
+                width = 0.2, height = 0.3, alpha = 0.3, color = "gray70", size = 0.8) +
+    # Display means as horizontal lines
+    geom_segment(data = summary_df,
+                 aes(x = x_pos - 0.15,
+                     xend = x_pos + 0.15,
+                     y = mean,
+                     yend = mean),
+                 linewidth = 2, color = "black") +
+    # Add mean value text
+    geom_text(data = summary_df,
+              aes(x = x_pos + 0.2,
+                  y = mean,
+                  label = sprintf("%.3f", mean)),
+              size = 5, fontface = "bold", hjust = 0) +
+    # 95% CI thick vertical line
+    geom_errorbar(data = summary_df,
+                  aes(x = x_pos,
+                      ymin = mean - 1.96*se,
+                      ymax = mean + 1.96*se),
+                  width = 0, linewidth = 6, color = "black") +
+    # 99% CI thin vertical line
+    geom_errorbar(data = summary_df,
+                  aes(x = x_pos,
+                      ymin = mean - 2.576*se,
+                      ymax = mean + 2.576*se),
+                  width = 0, linewidth = 2, color = "black") +
+    # Adjusted y-axis based on outcome variable
+    scale_y_continuous(breaks = y_breaks) +
+    scale_x_continuous(
+      breaks = x_positions,
+      labels = c("Control", "AI Labeling", "Informational\nPriming", "Both"),
+      limits = c(0.5, 4.5),
+      minor_breaks = NULL  # Remove minor breaks between major ones
+    ) +
+    coord_cartesian(ylim = y_limits) +
+    # Simplified axis label
+    labs(x = NULL, y = NULL) +
+    # Increased base_size and text sizes
+    theme_minimal(base_size = 18) +
+    theme(
+      axis.text.x = element_text(face = "bold", size = 16),
+      axis.text.y = element_text(face = "bold", size = 20),
+      plot.margin = margin(t = 20, r = 10, b = 20, l = 10, unit = "pt"),
+      panel.grid.minor = element_blank()  # Remove all minor grid lines
+    ) +
+    # ATE annotation
+    annotate("text", x = 2.5, y = annotation_y, label = label_text,
+             size = 7, fontface = "bold", parse = TRUE, hjust = 0.5)
+
+  return(p)
+}
+
+#===============
+# 2. Four subplot panels
+#===============
+# Create plots for interaction effects
+p1 <- plot_interaction_effect(data, svy_design, "perceived_accuracy")
+p2 <- plot_interaction_effect(data, svy_design, "interest_UBI_recoded")
+p3 <- plot_interaction_effect(data, svy_design, "support_UBI")
+p4 <- plot_interaction_effect(data, svy_design, "concern_misinformation")
+
+# Add individual titles to each plot with larger, bolder text
+p1 <- p1 + ggtitle("Perceived Accuracy") +
+  theme(plot.title = element_text(size = 20, face = "bold", hjust = 0.5, margin = margin(b = 10)))
+p2 <- p2 + ggtitle("Policy Interest") +
+  theme(plot.title = element_text(size = 20, face = "bold", hjust = 0.5, margin = margin(b = 10)))
+p3 <- p3 + ggtitle("Policy Support") +
+  theme(plot.title = element_text(size = 20, face = "bold", hjust = 0.5, margin = margin(b = 10)))
+p4 <- p4 + ggtitle("Misinformation Concern") +
+  theme(plot.title = element_text(size = 20, face = "bold", hjust = 0.5, margin = margin(b = 10)))
+
+#===============
+# 3. Combine panels
+#===============
+
+# Removed overall title, increased caption size
+# Using plot_layout to control subplot spacing
+final_plot <- (p1 | p2) / (p3 | p4) +
+  plot_layout(guides = "collect") +
+  plot_annotation(
+    theme = theme(
+      plot.caption = element_text(size = 16, face = "italic", hjust = 0.5),
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.spacing = unit(0, "lines")
+    )
+  ) &
+  theme(plot.margin = margin(20, 10, 20, 10))
+
+# Display plot
+print(final_plot)
+
+# Save with very high DPI for publication quality
+ggsave("figures/figure_3_interaction_effects.png",
+       plot = final_plot,
+       width = 16,
+       height = 12,
+       dpi = 600,
+       bg = "white")
+
+# Also save as PDF for vector graphics (infinite resolution)
+ggsave("figures/figure_3_interaction_effects.pdf",
+       plot = final_plot,
+       width = 16,
+       height = 12,
+       bg = "white")
+
+
+```
+
+
+# Robustness Check: Unweighted OLS (Appendix E)
+
+```{r ols-unweighted}
+# Building models by Salience only, Labeling only, Promotion only, Salience + Labeling, Labeling + Promotion, Salience + Promotion, Salience + Labeling + Promotion
+# USING SVYGLM WITHOUT SURVEY WEIGHTS
+
+# ==============================
+# PART 0: Data Preparation
+# ==============================
+library(dplyr)
+library(tidyr)
+library(broom)
+library(survey)  
+library(sandwich)  # For robust standard errors
+library(lmtest)    # For coeftest with robust SEs
+
+
+# Set options to prevent truncation in output
+options(tibble.print_max = Inf)
+options(tibble.print_min = Inf)
+options(tibble.width = Inf)
+options(dplyr.print_max = Inf)
+
+# Assume 'data' is your dataset.
+# Convert outcome variables from ordered factors to numeric.
+data <- data %>%
+  mutate(
+    perceived_accuracy = as.numeric(as.character(perceived_accuracy)),
+    interest_UBI_recoded = as.numeric(as.character(interest_UBI_recoded)),
+    support_UBI = as.numeric(as.character(support_UBI)),
+    concern_misinformation = as.numeric(as.character(concern_misinformation))
+  )
+
+# REMOVED: data <- data %>% filter(!is.na(PV45E_Weight))
+svy_design <- svydesign(ids = ~1, weights = ~1, data = data)  # weights = ~1 means equal weights
+
+# ==============================
+# PART 1: Fit the Seven Models for Each Outcome
+# ==============================
+
+# Define the four outcome variables.
+outcomes <- c("perceived_accuracy", "interest_UBI_recoded", "support_UBI", "concern_misinformation")
+
+# Define model names and corresponding formulas.
+model_names <- c("Model_1", "Model_2", "Model_3", "Model_4", "Model_5", "Model_6", "Model_7")
+
+model_formulas <- list(
+  Model_1 = function(outcome) as.formula(paste(outcome, "~ disclosure_experiment")),
+  Model_2 = function(outcome) as.formula(paste(outcome, "~ salience_experiment")),
+  Model_3 = function(outcome) as.formula(paste(outcome, "~ persuasion_experiment")),
+  Model_4 = function(outcome) as.formula(paste(outcome, "~ disclosure_experiment + salience_experiment + disclosure_experiment:salience_experiment")),
+  Model_5 = function(outcome) as.formula(paste(outcome, "~ disclosure_experiment + persuasion_experiment + disclosure_experiment:persuasion_experiment")),
+  Model_6 = function(outcome) as.formula(paste(outcome, "~ salience_experiment + persuasion_experiment + salience_experiment:persuasion_experiment")),
+  Model_7 = function(outcome) as.formula(paste(outcome, "~ disclosure_experiment + salience_experiment + persuasion_experiment + disclosure_experiment:salience_experiment + disclosure_experiment:persuasion_experiment + salience_experiment:persuasion_experiment + disclosure_experiment:salience_experiment:persuasion_experiment"))
+)
+
+# Initialize empty list to store models
+model_list <- list()
+
+# Initialize list to store HC robustness checks
+hc_robustness_checks <- list()
+
+# Fit survey-weighted GLMs (with equal weights)
+for (outcome in outcomes) {
+  for (model_name in model_names) {
+    model_formula <- model_formulas[[model_name]](outcome)
+    model_key <- paste(model_name, outcome, sep = "___")
+
+    message("Fitting: ", model_key)  # Add progress log
+
+    # Try-catch to handle failed models gracefully
+    fit_try <- tryCatch({
+      svyglm(model_formula, design = svy_design)  
+    }, error = function(e) {
+      message("Failed to fit ", model_key, ": ", e$message)
+      return(NULL)
+    })
+
+    if (!is.null(fit_try)) {
+      model_list[[model_key]] <- fit_try
+
+      # Compute robust standard errors for HC0, HC1, HC2, HC3
+      hc_types <- c("HC0", "HC1", "HC2", "HC3")
+      hc_results <- list()
+
+      for (hc_type in hc_types) {
+        tryCatch({
+          # Extract the underlying lm object from svyglm
+          lm_model <- fit_try
+          class(lm_model) <- "lm"  # Temporarily treat as lm for vcovHC
+
+                    vcov_robust <- vcovHC(lm_model, type = hc_type)
+
+          # Get coefficients with robust SEs
+          coef_robust <- coeftest(lm_model, vcov = vcov_robust)
+
+          # Extract p-values for significance checking
+          p_values <- coef_robust[, "Pr(>|t|)"]
+          sig_levels <- case_when(
+            p_values < 0.001 ~ "***",
+            p_values < 0.01 ~ "**",
+            p_values < 0.05 ~ "*",
+            TRUE ~ ""
+          )
+
+          hc_results[[hc_type]] <- list(
+            coef = coef_robust,
+            p_values = p_values,
+            sig_levels = sig_levels
+          )
+        }, error = function(e) {
+          message("Failed to compute ", hc_type, " for ", model_key, ": ", e$message)
+          hc_results[[hc_type]] <- NULL
+        })
+      }
+
+      hc_robustness_checks[[model_key]] <- hc_results
+    }
+  }
+}
+
+# Check number of successfully fitted models
+message("Number of models fitted: ", length(model_list))
+
+# ==============================
+# PART 2: Create the Summary Table of Model Results (Using HC2)
+# ==============================
+# Use HC2 robust standard errors for the main results
+results_list <- lapply(names(model_list), function(model_key) {
+  model_fit <- model_list[[model_key]]
+
+  # Use HC2 robust standard errors
+  if (!is.null(hc_robustness_checks[[model_key]]) &&
+      !is.null(hc_robustness_checks[[model_key]][["HC2"]])) {
+
+    coef_robust <- hc_robustness_checks[[model_key]][["HC2"]]$coef
+
+    # Convert to tidy format
+    tidy_res <- data.frame(
+      term = rownames(coef_robust),
+      estimate = coef_robust[, "Estimate"],
+      std.error = coef_robust[, "Std. Error"],
+      statistic = coef_robust[, "t value"],
+      p.value = coef_robust[, "Pr(>|t|)"],
+      stringsAsFactors = FALSE
+    )
+  } else {
+    # Fallback to original tidy if HC2 computation failed
+    tidy_res <- tidy(model_fit)
+  }
+
+  # Split the model_key by "___" to extract the outcome and model name.
+  split_key <- unlist(strsplit(model_key, "___"))
+  tidy_res$Model <- split_key[1]
+  tidy_res$outcome <- split_key[2]
+  return(tidy_res)
+})
+combined_results <- do.call(rbind, results_list)
+
+# Exclude the intercept, select relevant columns, and add readable labels and formatting.
+summary_results <- combined_results %>%
+  filter(term != "(Intercept)") %>%   # Exclude intercept rows
+  select(Model, term, outcome, estimate, std.error, p.value) %>%
+  mutate(
+    # Add human-readable labels for treatment combinations (Conditions column will display " × ").
+    `Treatment Combinations` = case_when(
+      term == "salience_experiment" ~ "Informational Priming",
+      term == "disclosure_experiment" ~ "AI Labeling",
+      term == "persuasion_experiment" ~ "One-sided Framing",
+      term == "disclosure_experiment:salience_experiment" ~ "AI Labeling × Informational Priming",
+      term == "salience_experiment:disclosure_experiment" ~ "AI Labeling × Informational Priming",
+      term == "salience_experiment:persuasion_experiment" ~ "Informational Priming × One-sided Framing",
+      term == "persuasion_experiment:salience_experiment" ~ "Informational Priming × One-sided Framing",
+      term == "disclosure_experiment:persuasion_experiment" ~ "AI Labeling × One-sided Framing",
+      term == "persuasion_experiment:disclosure_experiment" ~ "AI Labeling × One-sided Framing",
+      term == "disclosure_experiment:salience_experiment:persuasion_experiment" ~ "AI Labeling × Informational Priming × One-sided Framing",
+      term == "salience_experiment:disclosure_experiment:persuasion_experiment" ~ "AI Labeling × Informational Priming × One-sided Framing",
+      term == "persuasion_experiment:disclosure_experiment:salience_experiment" ~ "AI Labeling × Informational Priming × One-sided Framing",
+      TRUE ~ term
+    ),
+    # Add readable names for models (keep " + " in the Model column).
+    Model = case_when(
+      Model == "Model_1" ~ "1: AI Labeling",
+      Model == "Model_2" ~ "2: Informational Priming",
+      Model == "Model_3" ~ "3: One-sided Framing",
+      Model == "Model_4" ~ "4: AI Labeling + Informational Priming",
+      Model == "Model_5" ~ "5: AI Labeling + One-sided Framing",
+      Model == "Model_6" ~ "6: Informational Priming + One-sided Framing",
+      Model == "Model_7" ~ "7: AI Labeling + Informational Priming + One-sided Framing",
+      TRUE ~ Model
+    ),
+    # Add significance markers based on p-values.
+    significance = case_when(
+      p.value < 0.001 ~ "***",
+      p.value < 0.01 ~ "**",
+      p.value < 0.05 ~ "*",
+      TRUE ~ ""
+    ),
+    formatted_result = paste0(
+      formatC(estimate, format = "f", digits = 3),
+      " (",
+      formatC(std.error, format = "f", digits = 3),
+      ")",
+      significance
+    ))
+
+# Check for duplicate rows.
+duplicates <- summary_results %>%
+  group_by(Model, `Treatment Combinations`, outcome) %>%
+  summarise(n = n(), .groups = "drop") %>%
+  filter(n > 1L)
+print("Duplicates found:")
+# Ensure full display of duplicates if any
+if (nrow(duplicates) > 0) {
+  print(as.data.frame(duplicates), row.names = FALSE)
+} else {
+  print(duplicates)
+}
+
+# Resolve duplicates by concatenating results if duplicates exist.
+summary_results <- summary_results %>%
+  group_by(Model, `Treatment Combinations`, outcome) %>%
+  summarize(
+    formatted_result = paste(formatted_result, collapse = "; "),
+    .groups = "drop"
+  )
+
+# Pivot the table so that outcomes become columns.
+summary_table <- summary_results %>%
+  pivot_wider(
+    names_from = outcome,
+    values_from = formatted_result
+  ) %>%
+  # Order the Conditions (Treatment Combinations) according to the specified order.
+  arrange(Model,
+          factor(`Treatment Combinations`, levels = c("AI Labeling", "Informational Priming", "One-sided Framing",
+                                                      "AI Labeling × Informational Priming", "AI Labeling × One-sided Framing",
+                                                      "Informational Priming × One-sided Framing",
+                                                      "AI Labeling × Informational Priming × One-sided Framing"))
+  )
+
+# Reorder columns and rename them for clarity.
+summary_table <- summary_table %>%
+  select(
+    Model, `Treatment Combinations`,
+    perceived_accuracy, interest_UBI_recoded, support_UBI, concern_misinformation
+  ) %>%
+  rename(
+    Conditions = `Treatment Combinations`,
+    `Perceived Accuracy` = perceived_accuracy,
+    `UBI Interest` = interest_UBI_recoded,
+    `UBI Support` = support_UBI,
+    `Misinformation Concern` = concern_misinformation
+  )
+
+# Output the final summary table and write to CSV.
+# Convert to data.frame and use print with n=Inf to show all rows
+print(as.data.frame(summary_table), row.names = FALSE)
+
+cat("\n\nFull Summary Table (All Rows):\n")
+print(summary_table, n = Inf, width = Inf)
+write.csv(summary_table, "tables/table_E_ols_unweighted.csv", row.names = FALSE)
+
+```
+
+
+## Formatted Tables (Appendix E)
+
+```{r ols-unweighted-tables}
+options(knitr.table.format = "html")
+# ==============================
+# ==============================
+Table_E1 <- summary_table %>%
+  filter(Model %in% c("1: AI Labeling", "2: Informational Priming", "3: One-sided Framing")) %>%
+  select(-Model)
+
+n_rows_E1 <- nrow(Table_E1)
+
+# APPROACH 1: Step-by-step pipeline (recommended)
+tableE1_html <- kbl(
+  Table_E1,
+  align = "c",
+  caption = "<b>Table E1. Three models with effects of each treatment (Informational Priming, AI Labeling, One-sided Framing)</b>",
+  escape = FALSE,
+  format = "html"  # Explicitly set format
+) %>%
+  kable_classic(full_width = FALSE, html_font = "Arial")
+
+# Apply row styling
+tableE1_html <- tableE1_html %>%
+  row_spec(0, bold = TRUE, extra_css = "border-bottom: 2px solid black;")
+
+# Apply conditional row styling separately to avoid pipeline issues
+if (n_rows_E1 >= 1) {
+  tableE1_html <- tableE1_html %>%
+    row_spec(1, extra_css = "border-bottom: 1px dashed #666; height: 25px;")
+}
+if (n_rows_E1 >= 2) {
+  tableE1_html <- tableE1_html %>%
+    row_spec(2, extra_css = "border-bottom: 1px dashed #666; height: 25px;")
+}
+if (n_rows_E1 >= 3) {
+  tableE1_html <- tableE1_html %>%
+    row_spec(3, extra_css = "border-bottom: 2px solid black; height: 25px;")
+}
+
+# Apply column styling before footnote
+tableE1_html <- tableE1_html %>%
+  column_spec(1:5, extra_css = "padding-left: 20px; padding-right: 20px;")
+
+# Add footnote last
+tableE1_html <- tableE1_html %>%
+  footnote(
+    footnote_as_chunk = TRUE,
+    title_format = c(),
+    general_title = "",
+    general = "<span style='font-size:14px;'>Note: Each model (without survey weights) includes a single treatment variable only. <br> The format is Coefficient (Robust Standard Error). Significance: ***p &lt; 0.001, **p &lt; 0.01, *p &lt; 0.05.</span>",
+    escape = FALSE
+  )
+
+
+save_kable(tableE1_html, "tables/table_E1.html")
+
+# ==============================
+# ==============================
+Table_E2_Model4 <- summary_table %>%
+  filter(Model == "4: AI Labeling + Informational Priming") %>%
+  select(-Model)
+Table_E2_Model6 <- summary_table %>%
+  filter(Model == "6: Informational Priming + One-sided Framing") %>%
+  select(-Model)
+Table_E2_Model5 <- summary_table %>%
+  filter(Model == "5: AI Labeling + One-sided Framing") %>%
+  select(-Model)
+
+Table_E2 <- bind_rows(
+  Table_E2_Model4 %>% filter(Conditions == "AI Labeling"),
+  Table_E2_Model4 %>% filter(Conditions == "Informational Priming"),
+  Table_E2_Model4 %>% filter(Conditions == "AI Labeling × Informational Priming"),
+  Table_E2_Model5 %>% filter(Conditions == "AI Labeling"),
+  Table_E2_Model5 %>% filter(Conditions == "One-sided Framing"),
+  Table_E2_Model5 %>% filter(Conditions == "AI Labeling × One-sided Framing"),
+  Table_E2_Model6 %>% filter(Conditions == "Informational Priming"),
+  Table_E2_Model6 %>% filter(Conditions == "One-sided Framing"),
+  Table_E2_Model6 %>% filter(Conditions == "Informational Priming × One-sided Framing")
+)
+
+cat("Table_E2 has", nrow(Table_E2), "rows\n")
+
+# Create base table with explicit format
+tableE2_html <- kbl(
+  Table_E2,
+  align = "c",
+  caption = "<b>Table E2. Three models with effects of any two treatments and their interaction</b>",
+  escape = FALSE,
+  format = "html"  # Explicitly set format
+) %>%
+  kable_classic(full_width = FALSE, html_font = "Arial") %>%
+  row_spec(0, bold = TRUE, extra_css = "border-bottom: 2px solid black;")
+
+# Apply row styling conditionally
+if (nrow(Table_E2) >= 9) {
+  tableE2_html <- tableE2_html %>%
+    row_spec(1:2, extra_css = "height: 25px;") %>%
+    row_spec(3, extra_css = "border-bottom: 1px dashed #666; height: 25px;") %>%
+    row_spec(4:5, extra_css = "height: 25px;") %>%
+    row_spec(6, extra_css = "border-bottom: 1px dashed #666; height: 25px;") %>%
+    row_spec(7:8, extra_css = "height: 25px;") %>%
+    row_spec(9, extra_css = "border-bottom: 2px solid black; height: 25px;")
+}
+
+# Apply column styling
+tableE2_html <- tableE2_html %>%
+  column_spec(1:5, extra_css = "padding-left: 20px; padding-right: 20px;")
+
+# Add footnote last
+tableE2_html <- tableE2_html %>%
+  footnote(
+    footnote_as_chunk = TRUE,
+    title_format = c(),
+    general_title = "",
+    general = "<span style='font-size:14px;'>Note: Each model (without survey weights) includes two of the three treatments with their interaction term. <br> The format is Coefficient (Robust Standard Error). Significance: ***p &lt; 0.001, **p &lt; 0.01, *p &lt; 0.05.</span>",
+    escape = FALSE
+  )
+
+save_kable(tableE2_html, "tables/table_E2.html")
+
+# ==============================
+# ==============================
+Table_E3 <- summary_table %>%
+  filter(Model == "7: AI Labeling + Informational Priming + One-sided Framing") %>%
+  select(-Model)
+
+# Create base table with explicit format
+tableE3_html <- kbl(
+  Table_E3,
+  align = "c",
+  caption = "<b>Table E3. The full model with main, two-way, and three-way interaction effects</b>",
+  escape = FALSE,
+  format = "html"  # Explicitly set format
+) %>%
+  kable_classic(full_width = FALSE, html_font = "Arial") %>%
+  row_spec(0, bold = TRUE, extra_css = "border-bottom: 2px solid black;")
+
+# Apply row styling
+if (nrow(Table_E3) > 0) {
+  tableE3_html <- tableE3_html %>%
+    row_spec(nrow(Table_E3), extra_css = "border-bottom: 2px solid black;") %>%
+    row_spec(1:nrow(Table_E3), extra_css = "height: 25px;")
+}
+
+# Apply column styling
+tableE3_html <- tableE3_html %>%
+  column_spec(1:5, extra_css = "padding-left: 20px; padding-right: 20px;")
+
+# Add footnote last
+tableE3_html <- tableE3_html %>%
+  footnote(
+    footnote_as_chunk = TRUE,
+    title_format = c(),
+    general_title = "",
+    general = "<span style='font-size:14px;'>Note: The model (without survey weights) includes all three treatments, all three two-way interactions, and the three-way interaction. <br> The format is Coefficient (Robust Standard Error). Significance: ***p &lt; 0.001, **p &lt; 0.01, *p &lt; 0.05.</span>",
+    escape = FALSE
+  )
+
+save_kable(tableE3_html, "tables/table_E3.html")
+```
+
+
+# Robustness Check: Ordinal Logistic Regression (Appendix F)
+
+```{r olr-weighted}
+# Building models by Salience only, Labeling only, Promotion only, Salience + Labeling,
+# Labeling + Promotion, Salience + Promotion, Salience + Labeling + Promotion
+# Using Ordinal Logistic Regression with Survey Weights and HC2 Robust Standard Errors
+
+# ==============================
+# PART 0: Data Preparation
+# ==============================
+library(dplyr)
+library(tidyr)
+library(broom)
+library(survey)
+library(sandwich)  # For robust standard errors
+library(lmtest)    # For coeftest with robust SEs
+library(MASS)      # For polr function
+library(ordinal)   # Alternative for ordinal regression
+
+
+# Set options to prevent truncation in output
+options(tibble.print_max = Inf)
+options(tibble.print_min = Inf)
+options(tibble.width = Inf)
+options(dplyr.print_max = Inf)
+
+# Assume 'data' is your dataset.
+# Convert outcome variables to ordered factors (required for ordinal regression)
+data <- data %>%
+  mutate(
+    perceived_accuracy = ordered(perceived_accuracy),
+    interest_UBI_recoded = ordered(interest_UBI_recoded),
+    support_UBI = ordered(support_UBI),
+    concern_misinformation = ordered(concern_misinformation)
+  )
+
+# Filter out missing weights
+data <- data %>% filter(!is.na(PV45E_Weight))
+
+# Create survey design object
+svy_design <- svydesign(ids = ~1, weights = ~PV45E_Weight, data = data)
+
+# ==============================
+# PART 1: Fit the Seven Models for Each Outcome using Ordinal Logistic Regression
+# ==============================
+
+# Define the four outcome variables
+outcomes <- c("perceived_accuracy", "interest_UBI_recoded", "support_UBI", "concern_misinformation")
+
+# Define model names and corresponding formulas
+model_names <- c("Model_1", "Model_2", "Model_3", "Model_4", "Model_5", "Model_6", "Model_7")
+
+model_formulas <- list(
+  Model_1 = function(outcome) as.formula(paste(outcome, "~ disclosure_experiment")),
+  Model_2 = function(outcome) as.formula(paste(outcome, "~ salience_experiment")),
+  Model_3 = function(outcome) as.formula(paste(outcome, "~ persuasion_experiment")),
+  Model_4 = function(outcome) as.formula(paste(outcome, "~ disclosure_experiment + salience_experiment + disclosure_experiment:salience_experiment")),
+  Model_5 = function(outcome) as.formula(paste(outcome, "~ disclosure_experiment + persuasion_experiment + disclosure_experiment:persuasion_experiment")),
+  Model_6 = function(outcome) as.formula(paste(outcome, "~ salience_experiment + persuasion_experiment + salience_experiment:persuasion_experiment")),
+  Model_7 = function(outcome) as.formula(paste(outcome, "~ disclosure_experiment + salience_experiment + persuasion_experiment + disclosure_experiment:salience_experiment + disclosure_experiment:persuasion_experiment + salience_experiment:persuasion_experiment + disclosure_experiment:salience_experiment:persuasion_experiment"))
+)
+
+# Initialize empty list to store models
+model_list <- list()
+
+# Initialize list to store HC robustness checks
+hc_robustness_checks <- list()
+
+# Function to fit weighted ordinal logistic regression
+
+# Fit ordinal logistic regression models
+for (outcome in outcomes) {
+  for (model_name in model_names) {
+    model_formula <- model_formulas[[model_name]](outcome)
+    model_key <- paste(model_name, outcome, sep = "___")
+
+    message("Fitting: ", model_key)
+
+    # Try-catch to handle failed models gracefully
+    fit_try <- tryCatch({
+      # Using svyolr for survey-weighted ordinal logistic regression
+      svyolr(model_formula, design = svy_design)
+    }, error = function(e) {
+      message("Failed to fit ", model_key, ": ", e$message)
+      # Try alternative approach with polr
+      tryCatch({
+        # Extract the data with weights
+        model_data <- svy_design$variables
+        model_weights <- weights(svy_design)
+
+        # Fit using polr with weights
+        polr(model_formula, data = model_data, weights = model_weights, Hess = TRUE)
+      }, error = function(e2) {
+        message("Alternative fitting also failed: ", e2$message)
+        return(NULL)
+      })
+    })
+
+    if (!is.null(fit_try)) {
+      model_list[[model_key]] <- fit_try
+
+      # Compute robust standard errors for HC0, HC1, HC2, HC3
+      hc_types <- c("HC0", "HC1", "HC2", "HC3")
+      hc_results <- list()
+
+      for (hc_type in hc_types) {
+        tryCatch({
+          # Extract coefficients and compute robust variance-covariance matrix
+          if (inherits(fit_try, "svyolr")) {
+            # For svyolr objects
+            # Note: svyolr already uses design-based standard errors
+            # We'll extract the coefficients and compute HC robust SEs
+            coef_vals <- coef(fit_try)
+
+            # Get the model matrix
+            mm <- model.matrix(model_formula, data = svy_design$variables)
+
+            # Remove intercept-related columns if present
+            if (colnames(mm)[1] == "(Intercept)") {
+              mm <- mm[, -1, drop = FALSE]
+            }
+
+            # Get residuals (simplified approach for ordinal models)
+            # This is an approximation - for exact residuals, more complex calculations needed
+            fitted_vals <- fitted(fit_try)
+            y_numeric <- as.numeric(svy_design$variables[[outcome]])
+            resids <- y_numeric - fitted_vals[,1]  # Using first column of fitted values
+
+            # Compute HC covariance matrix manually
+            n <- nrow(mm)
+            k <- ncol(mm)
+
+            # Meat matrix
+            if (hc_type == "HC0") {
+              omega <- diag(resids^2)
+            } else if (hc_type == "HC1") {
+              omega <- diag(resids^2) * (n / (n - k))
+            } else if (hc_type == "HC2") {
+              h <- diag(mm %*% solve(t(mm) %*% mm) %*% t(mm))
+              omega <- diag(resids^2 / (1 - h))
+            } else if (hc_type == "HC3") {
+              h <- diag(mm %*% solve(t(mm) %*% mm) %*% t(mm))
+              omega <- diag(resids^2 / (1 - h)^2)
+            }
+
+            # Include weights in the calculation
+            W <- diag(weights(svy_design))
+            bread <- solve(t(mm) %*% W %*% mm)
+            meat <- t(mm) %*% W %*% omega %*% W %*% mm
+            vcov_robust <- bread %*% meat %*% bread
+
+            # Extract standard errors
+            se_robust <- sqrt(diag(vcov_robust))
+
+            # Create coefficient table
+            coef_robust <- cbind(
+              Estimate = coef_vals[names(coef_vals) %in% colnames(mm)],
+              `Std. Error` = se_robust,
+              `z value` = coef_vals[names(coef_vals) %in% colnames(mm)] / se_robust
+            )
+            coef_robust <- cbind(coef_robust,
+                                `Pr(>|z|)` = 2 * pnorm(-abs(coef_robust[, "z value"])))
+
+          } else if (inherits(fit_try, "polr")) {
+            # For polr objects
+            # Extract the model matrix
+            mm <- model.matrix(model_formula, data = model.frame(fit_try))
+            if (colnames(mm)[1] == "(Intercept)") {
+              mm <- mm[, -1, drop = FALSE]
+            }
+
+            # Use vcovHC for polr objects (treating as quasi-GLM)
+            vcov_robust <- vcovHC(fit_try, type = hc_type)
+
+            # Get coefficients with robust SEs
+            coef_robust <- coeftest(fit_try, vcov = vcov_robust)
+          }
+
+          # Extract p-values for significance checking
+          p_values <- coef_robust[, "Pr(>|z|)"]
+          sig_levels <- case_when(
+            p_values < 0.001 ~ "***",
+            p_values < 0.01 ~ "**",
+            p_values < 0.05 ~ "*",
+            TRUE ~ ""
+          )
+
+          hc_results[[hc_type]] <- list(
+            coef = coef_robust,
+            p_values = p_values,
+            sig_levels = sig_levels
+          )
+        }, error = function(e) {
+          message("Failed to compute ", hc_type, " for ", model_key, ": ", e$message)
+          hc_results[[hc_type]] <- NULL
+        })
+      }
+
+      hc_robustness_checks[[model_key]] <- hc_results
+    }
+  }
+}
+
+# Check number of successfully fitted models
+message("Number of models fitted: ", length(model_list))
+
+# ==============================
+# PART 2: Create the Summary Table of Model Results (Using HC2)
+# ==============================
+
+results_list <- lapply(names(model_list), function(model_key) {
+  model_fit <- model_list[[model_key]]
+
+  # Use HC2 robust standard errors
+  if (!is.null(hc_robustness_checks[[model_key]]) &&
+      !is.null(hc_robustness_checks[[model_key]][["HC2"]])) {
+
+    coef_robust <- hc_robustness_checks[[model_key]][["HC2"]]$coef
+
+    # Convert to tidy format
+    tidy_res <- data.frame(
+      term = rownames(coef_robust),
+      estimate = coef_robust[, "Estimate"],
+      std.error = coef_robust[, "Std. Error"],
+      statistic = coef_robust[, "z value"],
+      p.value = coef_robust[, "Pr(>|z|)"],
+      stringsAsFactors = FALSE
+    )
+  } else {
+    # Fallback to original tidy if HC2 computation failed
+    if (inherits(model_fit, "svyolr")) {
+      # Extract coefficients for svyolr
+      summ <- summary(model_fit)
+      coef_mat <- coef(summ)
+
+      # Filter out threshold coefficients
+      non_threshold <- !grepl("\\|", rownames(coef_mat))
+
+      tidy_res <- data.frame(
+        term = rownames(coef_mat)[non_threshold],
+        estimate = coef_mat[non_threshold, 1],
+        std.error = coef_mat[non_threshold, 2],
+        statistic = coef_mat[non_threshold, 3],
+        p.value = coef_mat[non_threshold, 4],
+        stringsAsFactors = FALSE
+      )
+    } else {
+      tidy_res <- tidy(model_fit)
+    }
+  }
+
+  # Split the model_key by "___" to extract the outcome and model name
+  split_key <- unlist(strsplit(model_key, "___"))
+  tidy_res$Model <- split_key[1]
+  tidy_res$outcome <- split_key[2]
+
+  # Filter out threshold parameters (for ordinal models)
+  tidy_res <- tidy_res[!grepl("\\|", tidy_res$term), ]
+
+  return(tidy_res)
+})
+
+combined_results <- do.call(rbind, results_list)
+
+# Create summary results with formatting
+summary_results <- combined_results %>%
+  select(Model, term, outcome, estimate, std.error, p.value) %>%
+  mutate(
+    # Add human-readable labels for treatment combinations
+    `Treatment Combinations` = case_when(
+      term == "salience_experiment" ~ "Informational Priming",
+      term == "disclosure_experiment" ~ "AI Labeling",
+      term == "persuasion_experiment" ~ "One-sided Framing",
+      term == "disclosure_experiment:salience_experiment" ~ "AI Labeling × Informational Priming",
+      term == "salience_experiment:disclosure_experiment" ~ "AI Labeling × Informational Priming",
+      term == "salience_experiment:persuasion_experiment" ~ "Informational Priming × One-sided Framing",
+      term == "persuasion_experiment:salience_experiment" ~ "Informational Priming × One-sided Framing",
+      term == "disclosure_experiment:persuasion_experiment" ~ "AI Labeling × One-sided Framing",
+      term == "persuasion_experiment:disclosure_experiment" ~ "AI Labeling × One-sided Framing",
+      term == "disclosure_experiment:salience_experiment:persuasion_experiment" ~ "AI Labeling × Informational Priming × One-sided Framing",
+      term == "salience_experiment:disclosure_experiment:persuasion_experiment" ~ "AI Labeling × Informational Priming × One-sided Framing",
+      term == "persuasion_experiment:disclosure_experiment:salience_experiment" ~ "AI Labeling × Informational Priming × One-sided Framing",
+      TRUE ~ term
+    ),
+    # Add readable names for models
+    Model = case_when(
+      Model == "Model_1" ~ "1: AI Labeling",
+      Model == "Model_2" ~ "2: Informational Priming",
+      Model == "Model_3" ~ "3: One-sided Framing",
+      Model == "Model_4" ~ "4: AI Labeling + Informational Priming",
+      Model == "Model_5" ~ "5: AI Labeling + One-sided Framing",
+      Model == "Model_6" ~ "6: Informational Priming + One-sided Framing",
+      Model == "Model_7" ~ "7: AI Labeling + Informational Priming + One-sided Framing",
+      TRUE ~ Model
+    ),
+    # Add significance markers based on p-values
+    significance = case_when(
+      p.value < 0.001 ~ "***",
+      p.value < 0.01 ~ "**",
+      p.value < 0.05 ~ "*",
+      TRUE ~ ""
+    ),
+    formatted_result = paste0(
+      formatC(estimate, format = "f", digits = 3),
+      " (",
+      formatC(std.error, format = "f", digits = 3),
+      ")",
+      significance
+    ))
+
+# Check for duplicate rows
+duplicates <- summary_results %>%
+  group_by(Model, `Treatment Combinations`, outcome) %>%
+  summarise(n = n(), .groups = "drop") %>%
+  filter(n > 1L)
+
+print("Duplicates found:")
+if (nrow(duplicates) > 0) {
+  print(as.data.frame(duplicates), row.names = FALSE)
+} else {
+  print(duplicates)
+}
+
+# Resolve duplicates by concatenating results if duplicates exist
+summary_results <- summary_results %>%
+  group_by(Model, `Treatment Combinations`, outcome) %>%
+  summarize(
+    formatted_result = paste(formatted_result, collapse = "; "),
+    .groups = "drop"
+  )
+
+# Pivot the table so that outcomes become columns
+summary_table <- summary_results %>%
+  pivot_wider(
+    names_from = outcome,
+    values_from = formatted_result
+  ) %>%
+  # Order the Conditions (Treatment Combinations) according to the specified order
+  arrange(Model,
+          factor(`Treatment Combinations`, levels = c("AI Labeling", "Informational Priming", "One-sided Framing",
+                                                      "AI Labeling × Informational Priming", "AI Labeling × One-sided Framing",
+                                                      "Informational Priming × One-sided Framing",
+                                                      "AI Labeling × Informational Priming × One-sided Framing"))
+  )
+
+# Reorder columns and rename them for clarity
+summary_table <- summary_table %>%
+  select(
+    Model, `Treatment Combinations`,
+    perceived_accuracy, interest_UBI_recoded, support_UBI, concern_misinformation
+  ) %>%
+  rename(
+    Conditions = `Treatment Combinations`,
+    `Perceived Accuracy` = perceived_accuracy,
+    `UBI Interest` = interest_UBI_recoded,
+    `UBI Support` = support_UBI,
+    `Misinformation Concern` = concern_misinformation
+  )
+
+# Output the final summary table
+print(as.data.frame(summary_table), row.names = FALSE)
+cat("\n\nFull Summary Table (All Rows):\n")
+print(summary_table, n = Inf, width = Inf)
+write.csv(summary_table, "tables/table_F_olr_weighted.csv", row.names = FALSE)
+```
+
+
+# Covariate Balance Check (Appendix B)
+
+```{r covariate-balance}
+library(cobalt)
+library(WeightIt)
+
+# Step 1: Sanitize and clean column names
+data <- as.data.frame(data) # Ensure data is a data frame
+colnames(data) <- make.names(colnames(data), unique = TRUE) # Sanitize column names
+
+# Step 2: Identify covariates with low missing data rates
+missing_threshold <- 0.05 # Define threshold for missing data proportion
+covariates_missing <- sapply(data, function(x) {
+  if (is.vector(x) || is.factor(x) || is.numeric(x) || is.character(x)) {
+    sum(is.na(x)) / length(x)
+  } else {
+    NA
+  }
+})
+covariates_missing <- covariates_missing[!is.na(covariates_missing)] # Remove invalid entries
+selected_covariates <- names(covariates_missing)[covariates_missing <= missing_threshold]
+
+# Step 3: Exclude specific variables
+excluded_vars <- c("awareness_AI_recoded", "PV45E_Weight", 
+                   "RS_Age_TenYearGroup",
+                   "salience_experiment", "disclosure_experiment", "persuasion_experiment",
+                   "perceived_accuracy", "interest_UBI_recoded", "support_UBI", "concern_misinformation")
+refined_covariates <- setdiff(selected_covariates, excluded_vars)
+
+if (length(refined_covariates) == 0) stop("No covariates available after exclusion and missing data filter.")
+
+print("Refined Covariates with Low Missing Data:"); print(refined_covariates)
+
+# Step 4: Impute missing data for selected covariates
+data_imputed <- data
+for (var in refined_covariates) {
+  if (is.numeric(data_imputed[[var]])) {
+    data_imputed[[var]][is.na(data_imputed[[var]])] <- mean(data_imputed[[var]], na.rm = TRUE)
+  } else if (is.character(data_imputed[[var]]) || is.factor(data_imputed[[var]])) {
+    mode_value <- names(sort(table(data_imputed[[var]]), decreasing = TRUE))[1]
+    data_imputed[[var]][is.na(data_imputed[[var]])] <- mode_value
+  } else {
+    warning(paste("Variable", var, "is not numeric or categorical. Skipping."))
+  }
+}
+
+# Step 5: Update Evaluate Balance Function
+evaluate_balance <- function(data, covariates, chunk_size = 2, smd_threshold = 0.1, maxit = 100000) {
+  treatments <- c("salience_experiment", "disclosure_experiment", "persuasion_experiment")
+  outcomes <- c("perceived_accuracy", "interest_UBI_recoded", "support_UBI", "concern_misinformation")
+
+  # Clean covariate names
+  clean_covariates <- make.names(covariates, unique = TRUE)
+
+  balance_results <- list()
+  warning_log <- list()
+  total_covariates_tested <- 0
+  total_covariates_imbalanced <- 0
+
+  for (treatment in treatments) {
+    print(paste("Evaluating balance for treatment:", treatment))
+    data_complete <- data[!is.na(data[[treatment]]), ]
+    if (nrow(data_complete) == 0) {
+      print(paste("No valid rows for treatment", treatment, ". Skipping."))
+      next
+    }
+
+    covariate_chunks <- split(clean_covariates, ceiling(seq_along(clean_covariates) / chunk_size))
+    for (chunk_index in seq_along(covariate_chunks)) {
+      chunk <- covariate_chunks[[chunk_index]]
+      print(paste("Processing chunk", chunk_index, "with", length(chunk), "covariates."))
+      total_covariates_tested <- total_covariates_tested + length(chunk) # Count covariates tested
+      weight_formula <- as.formula(paste(treatment, "~", paste(chunk, collapse = " + ")))
+
+      w_out <- tryCatch({
+        weightit(
+          formula = weight_formula,
+          data = data_complete,
+          method = "ebal",
+          estimand = "ATE",
+          maxit = maxit
+        )
+      }, error = function(e) {
+        warning_log[[paste(treatment, "chunk", chunk_index)]] <- e$message
+        print(paste("Error in weighting for treatment", treatment, "chunk", chunk_index, ":", e$message))
+        NULL
+      })
+
+      if (is.null(w_out) || any(is.na(w_out$weights)) || all(w_out$weights == 0)) {
+        warning_log[[paste(treatment, "chunk", chunk_index)]] <- "Weighting failed or degenerate weights."
+        print(paste("Weighting failed for chunk", chunk_index, ". Skipping."))
+        next
+      }
+
+      # Balance Evaluation
+      balance <- tryCatch({
+        bal.tab(w_out, un = TRUE, thresholds = list(m = smd_threshold))
+      }, error = function(e) {
+        warning_log[[paste(treatment, "chunk", chunk_index)]] <- e$message
+        print(paste("Error in balance evaluation for", treatment, "chunk", chunk_index, ":", e$message))
+        NULL
+      })
+
+      if (!is.null(balance)) {
+        print("Balance Table:"); print(balance)
+        # Check for imbalanced covariates
+        imbalanced <- tryCatch({
+          as.data.frame(balance$Balance) %>%
+            filter(Std.Diff > smd_threshold) %>%
+            dplyr::select(Covariate, Std.Diff)
+        }, error = function(e) NULL)
+
+        if (!is.null(imbalanced) && nrow(imbalanced) > 0) {
+          total_covariates_imbalanced <- total_covariates_imbalanced + nrow(imbalanced)
+          balance_results[[paste(treatment, "chunk", chunk_index)]] <- imbalanced
+        }
+      }
+    }
+  }
+
+  print("Warning Log:")
+  print(warning_log)
+
+  # Print summary counts
+  print(paste("Total covariates tested:", total_covariates_tested))
+  print(paste("Total covariates not balanced:", total_covariates_imbalanced))
+
+  # Return results
+  list(
+    balance_results = balance_results,
+    warnings = warning_log,
+    summary = list(
+      total_covariates_tested = total_covariates_tested,
+      total_covariates_imbalanced = total_covariates_imbalanced
+    )
+  )
+}
+
+# Step 6: Run the function with refined covariates
+balance_results <- evaluate_balance(data_imputed, refined_covariates)
+print(balance_results$summary)
+```
+
+
+# Weighted Sample Profile (Appendix Table 2)
+
+```{r sample-profile}
+###############################################################################
+# Summary Statistics Table: Weighted Sample vs. Census 2021/2022
+# Dimensions: Age, Gender, Region
+# Benchmarks: Census 2021 (England & Wales) + Census 2022 (Scotland)
+###############################################################################
+
+library(dplyr)
+library(kableExtra)
+
+weight_var <- "PV45E_Weight"
+data_w <- data[!is.na(data[[weight_var]]), ]
+cat(sprintf("N = %d\n", nrow(data_w)))
+
+# ── Benchmarks (Census 2021/2022, Great Britain) ────────────────────────────
+# Age & Gender: Table 01, GB usual residents 16+, N = 53,083,252
+# Region: ONS Census 2021 (E&W regions, all ages) + NRS Scotland Census 2022
+
+bm_age <- data.frame(
+  Category = c("16-24","25-34","35-44","45-54","55-64","65-74","75+"),
+  Census_Pct = c(13.0, 16.5, 15.8, 16.3, 15.5, 12.3, 10.6))
+
+bm_sex <- data.frame(
+  Category = c("Man","Woman"),
+  Census_Pct = c(48.4, 51.6))
+
+bm_region <- data.frame(
+  Category = c("East Midlands","East of England","London","North East",
+                "North West","Scotland","South East","South West",
+                "Wales","West Midlands","Yorkshire & The Humber"),
+  Census_Pct = c(7.5, 9.7, 13.5, 4.1, 11.4, 8.4, 14.3, 8.8, 4.8, 9.2, 8.4))
+
+# ── Helper function ─────────────────────────────────────────────────────────
+compute_props <- function(df, var, wt, bm, dim_label) {
+  d <- df[!is.na(df[[var]]) & df[[var]] != "", ]
+  uw <- d %>% group_by(Category = .data[[var]]) %>%
+    summarise(n = n(), .groups = "drop") %>%
+    mutate(Unwtd = round(n / sum(n) * 100, 1))
+  ww <- d %>% group_by(Category = .data[[var]]) %>%
+    summarise(wn = sum(.data[[wt]], na.rm = TRUE), .groups = "drop") %>%
+    mutate(Wtd = round(wn / sum(wn) * 100, 1))
+  uw %>% left_join(ww, by = "Category") %>% left_join(bm, by = "Category") %>%
+    mutate(Dimension = dim_label, Diff = round(Wtd - Census_Pct, 1)) %>%
+    select(Dimension, Category, n, Unwtd, Wtd, Census_Pct, Diff)
+}
+
+# ── Compute ─────────────────────────────────────────────────────────────────
+t1 <- compute_props(data_w, "CS_Age_TenYearGroup", weight_var, bm_age, "Age")
+t2 <- compute_props(data_w, "RS_Sex_A_IMP", weight_var, bm_sex, "Gender")
+t3 <- compute_props(data_w, "CS_Region_N", weight_var, bm_region, "Region")
+tbl <- bind_rows(t1, t2, t3)
+
+# ── Print ───────────────────────────────────────────────────────────────────
+cat("\n")
+print(as.data.frame(tbl), row.names = FALSE)
+
+# ── Formatted table ─────────────────────────────────────────────────────────
+n1 <- nrow(t1); n2 <- n1 + nrow(t2); n3 <- n2 + nrow(t3)
+
+ft <- tbl %>%
+  rename(`N` = n, `Unwtd (%)` = Unwtd, `Wtd (%)` = Wtd,
+         `Census (%)` = Census_Pct, `Diff (pp)` = Diff) %>%
+  kbl(caption = "Demographic Composition: Weighted Sample vs. Census 2021/2022 (Great Britain)",
+      format = "html", align = c("l","l","r","r","r","r","r")) %>%
+  kable_styling(bootstrap_options = c("striped","hover","condensed"),
+                full_width = FALSE, font_size = 12) %>%
+  pack_rows("Age", 1, n1) %>%
+  pack_rows("Gender", n1+1, n2) %>%
+  pack_rows("Region", n2+1, n3) %>%
+  footnote(general = c(
+    sprintf("N = %d. Survey weight: %s.", nrow(data_w), weight_var),
+    "Age and gender benchmarks: Census-based statistics UK: 2021 (ONS, 27 June 2025),",
+    "Table 01, Great Britain, usual residents aged 16 and over.",
+    "Region benchmarks: ONS Census 2021 (England and Wales, all ages) plus NRS Scotland",
+    "Census 2022 (all ages), expressed as percentage of total Great Britain population.",
+    "Diff (pp) = Weighted (%) minus Census (%)."),
+    general_title = "Notes: ")
+
+save_kable(ft, file = "tables/table_2_sample_profile.html")
+cat("\nTable saved to tables/table_2_sample_profile.html\n")
+```
+
+
+# Session Information
+
+```{r session-info}
+sessionInfo()
+```
